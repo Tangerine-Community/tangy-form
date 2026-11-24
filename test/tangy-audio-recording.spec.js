@@ -346,6 +346,18 @@ suite('tangy-audio-recording', () => {
       assert.isOk(saved.value, 'answered, so exports link the file');
     });
 
+    test('the empty answer set while recording is not loaded by the playback element', async () => {
+      // An empty blob in <audio src> fails with net::ERR_REQUEST_RANGE_NOT_SATISFIABLE in the console.
+      const form = openForm('BackgroundAudioFixture');
+      const input = form.querySelector('[name=bg1]');
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      await waitFor(() => chunks.length >= 1);
+      assert.isOk(input.value, 'answered while recording');
+      assert.isFalse(input.$.audioPlayback.hasAttribute('src'), 'no src while only the empty answer is set');
+      input.value = 'blob:https://example.test/finished';
+      assert.equal(input.$.audioPlayback.getAttribute('src'), 'blob:https://example.test/finished');
+    });
+
     test('a form opened on another section still records the background input', async () => {
       const form = openForm('BackgroundLaterFixture');
       const chunks = collect(form, 'TANGY_MEDIA_CHUNK');

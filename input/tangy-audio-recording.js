@@ -111,7 +111,7 @@ export class TangyAudioRecording extends TangyInputBase {
           <span id="recording-time">[[recordingTime]]</span>
         </div>
          <!-- this element is hidden, and used for playback only -->
-        <audio id="audioPlayback" src="[[value]]"></audio>
+        <audio id="audioPlayback"></audio>
         <div id="error-text"></div>
         <div id="warn-text"></div>
         <div id="discrepancy-text"></div>
@@ -176,7 +176,7 @@ export class TangyAudioRecording extends TangyInputBase {
       value: {
         type: String,
         value: "",
-        observer: "reflect",
+        observer: "_valueChanged",
         reflectToAttribute: true
       },
       identifier: {
@@ -288,6 +288,7 @@ export class TangyAudioRecording extends TangyInputBase {
 
     // A background recording has no player or level meter, so it needs no audio context.
     if (!this.background) this._initAudioMotion();
+    this._valueChanged(this.value);
   }
 
   _initAudioMotion() {
@@ -326,6 +327,18 @@ export class TangyAudioRecording extends TangyInputBase {
     ids.forEach(id => {
       this.shadowRoot.querySelector(`#${id}`).style.display = visible[id] ? "inline-flex" : "none";
     });
+  }
+
+  // The playback element loads the answer, except the empty one set while a part records:
+  // an empty blob fails in the console with net::ERR_REQUEST_RANGE_NOT_SATISFIABLE.
+  _valueChanged(value) {
+    if (!this.$ || !this.$.audioPlayback) return;
+    if (value && value !== this._emptyAnswer) {
+      this.$.audioPlayback.setAttribute('src', value);
+    } else {
+      this.$.audioPlayback.removeAttribute('src');
+    }
+    this.reflect();
   }
 
   reflect() {
@@ -458,7 +471,10 @@ export class TangyAudioRecording extends TangyInputBase {
       session.itemId = this._itemId || (this.closest('tangy-form-item') || {}).id;
       // An answer from the start: the response is saved complete before the last part stops, and
       // exports link a file only for an answered input. The finished part replaces it.
-      if (!this.value) this.value = URL.createObjectURL(new Blob([], { type: 'audio/webm' }));
+      if (!this.value) {
+        this._emptyAnswer = URL.createObjectURL(new Blob([], { type: 'audio/webm' }));
+        this.value = this._emptyAnswer;
+      }
       this._saveToForm(session);
     }
 
