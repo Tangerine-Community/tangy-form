@@ -6,7 +6,7 @@
 
 `tangy-audio-recording`: new `max-duration` (seconds): 5, 15, 30 or 60 min, rounded up, never past 60. The length picks the bitrate (64, 32, 24 or 16 kbps; `util/recording-tiers.js`) and the recording stops by itself at it. Default 5 min (functional change: there was no limit).
 
-`tangy-audio-recording`: new `background`: records the whole form with no buttons, from the moment the input appears; it stops when the form is submitted or closed, or at the max length (default 60 min). A resumed form records the next part (`part` 2, 3, ... in the event detail) and the limit counts every part (`recordedSeconds`, saved with the answer).
+`tangy-audio-recording`: new `background`: records the whole form with no buttons, from the moment the input appears; it stops when the form is submitted or closed, or at the max length (default 60 min). A resumed form records the next part (`part` 2, 3, ... in the event detail; `recordingPart` saved with the answer) and the limit counts every part (`recordedSeconds`, saved with the answer).
 
 `tangy-video-capture`: video is saved every 5 s like audio (`TANGY_MEDIA_CHUNK`; `TANGY_MEDIA_UPDATE` now bubbles), and `max-duration` picks the resolution and bitrate (720p 1.5 Mbps, 720p 1 Mbps, 480p 600 kbps, 360p 350 kbps; audio 32 kbps) and stops the recording at the limit. A form with no `max-duration` keeps its own `video-width` / `video-height` (functional change: video now has a 5 min default limit and a bitrate cap).
 

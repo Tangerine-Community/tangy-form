@@ -25,7 +25,7 @@ import { recordingTier, DEFAULT_MAX_SECONDS, BACKGROUND_MAX_SECONDS } from '../u
  *
  * `background`: records the whole form. It starts when the input first appears, keeps running
  * across sections, and stops when the form is submitted, when the form is closed, or at the limit.
- * A resumed form records the next part (`part` 2, 3, ...; events carry `part`), and the limit
+ * A resumed form records the next part (`recordingPart` 2, 3, ...; events carry `part`), and the limit
  * counts every part (`recordedSeconds`). Both are saved with the answer.
  */
 export class TangyAudioRecording extends TangyInputBase {
@@ -226,7 +226,8 @@ export class TangyAudioRecording extends TangyInputBase {
         reflectToAttribute: true
       },
       // Background only: the last part recorded, and the seconds recorded in all parts.
-      part: {
+      // Not `part`: that name is the browser's own Element.part, which IndexedDB cannot save.
+      recordingPart: {
         type: Number,
         value: 0
       },
@@ -438,7 +439,7 @@ export class TangyAudioRecording extends TangyInputBase {
       return;
     }
 
-    // Read after the microphone prompt: a resumed form restores part and recordedSeconds by then.
+    // Read after the microphone prompt: a resumed form restores recordingPart and recordedSeconds by then.
     const maxSeconds = Math.min(Number(this.maxDuration) || (background ? BACKGROUND_MAX_SECONDS : DEFAULT_MAX_SECONDS), BACKGROUND_MAX_SECONDS);
     const previousSeconds = background ? (Number(this.recordedSeconds) || 0) : 0;
     session.previousSeconds = previousSeconds;
@@ -451,8 +452,8 @@ export class TangyAudioRecording extends TangyInputBase {
       return;
     }
     if (background) {
-      session.part = (Number(this.part) || 0) + 1;
-      this.part = session.part;
+      session.part = (Number(this.recordingPart) || 0) + 1;
+      this.recordingPart = session.part;
     }
 
     const recorder = new MediaRecorder(stream, {

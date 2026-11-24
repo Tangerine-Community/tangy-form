@@ -105,6 +105,15 @@ suite('tangy-audio-recording', () => {
     window.MediaRecorder = RealMediaRecorder;
   });
 
+  test('an answer can be saved: its props survive the structured clone IndexedDB does', () => {
+    // A property called `part` would read back the browser's own Element.part (a DOMTokenList),
+    // which IndexedDB refuses, so the whole response failed to save.
+    const form = openForm('AudioFixture');
+    const props = form.querySelector('tangy-audio-recording').getProps();
+    assert.doesNotThrow(() => structuredClone(props));
+    assert.strictEqual(props.recordingPart, 0);
+  });
+
   test('pieces every 5 s', () => {
     assert.equal(DEFAULTS.TIMESLICE_MS, 5000);
   });
@@ -265,20 +274,20 @@ suite('tangy-audio-recording', () => {
       const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
       await waitFor(() => chunks.length >= 1);
       assert.equal(chunks[0].detail.part, 1);
-      assert.equal(input.part, 1);
+      assert.equal(input.recordingPart, 1);
     });
 
     test('a resumed form records the next part and keeps the seconds already recorded', async () => {
       const form = openForm('BackgroundAudioFixture');
       const input = form.querySelector('[name=bg1]');
       // The form restores the saved answer, as tangy-form-item reflect() does on resume.
-      input.setProps({ name: 'bg1', part: 2, recordedSeconds: 40 });
+      input.setProps({ name: 'bg1', recordingPart: 2, recordedSeconds: 40 });
       const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
       const updates = collect(form, 'TANGY_MEDIA_UPDATE');
       await waitFor(() => chunks.length >= 2);
       assert.equal(chunks[0].detail.part, 3);
       assert.equal(chunks[0].detail.index, 0);
-      assert.equal(input.part, 3);
+      assert.equal(input.recordingPart, 3);
       assert.isAtLeast(input.recordedSeconds, 40);
       form.dispatchEvent(new CustomEvent('tangy-form-complete'));
       await waitFor(() => updates.length === 1);
@@ -288,7 +297,7 @@ suite('tangy-audio-recording', () => {
     test('the limit counts the parts already recorded', async () => {
       const form = openForm('BackgroundAudioFixture');
       const input = form.querySelector('[name=bg1]');
-      input.setProps({ name: 'bg1', part: 1, recordedSeconds: 3599.5 });
+      input.setProps({ name: 'bg1', recordingPart: 1, recordedSeconds: 3599.5 });
       const updates = collect(form, 'TANGY_MEDIA_UPDATE');
       await waitFor(() => updates.length === 1);
       assert.isFalse(input.isRecording);
@@ -297,10 +306,10 @@ suite('tangy-audio-recording', () => {
     test('nothing is recorded once the limit is used up', async () => {
       const form = openForm('BackgroundAudioFixture');
       const input = form.querySelector('[name=bg1]');
-      input.setProps({ name: 'bg1', part: 4, recordedSeconds: 3600 });
+      input.setProps({ name: 'bg1', recordingPart: 4, recordedSeconds: 3600 });
       await new Promise((resolve) => setTimeout(resolve, 400));
       assert.equal(recorderOptions.length, 0);
-      assert.equal(input.part, 4);
+      assert.equal(input.recordingPart, 4);
     });
   });
 });
