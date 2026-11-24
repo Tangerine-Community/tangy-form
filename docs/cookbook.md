@@ -289,3 +289,25 @@ Sometimes we want to know how much time passed between two points in a form.
 </tangy-form>
 ```
 
+
+## Record audio or video with a length limit, or in the background
+`max-duration` (in seconds) on `tangy-audio-recording` and `tangy-video-capture` sets the limit and the quality. It is rounded up to 5, 15 or 30 minutes, and never goes past 60 minutes. The recording stops by itself at the limit. The default is 5 minutes, or 60 with `background`.
+
+| Max length | Audio | Largest audio | Video | Largest video |
+|---|---|---|---|---|
+| 5 min (300) | 64 kbps (48 kHz) | 2.4 MB | 720p, 1.5 Mbps | ~57 MB |
+| 15 min (900) | 32 kbps (48 kHz) | 3.6 MB | 720p, 1 Mbps | ~116 MB |
+| 30 min (1800) | 24 kbps (24 kHz) | 5.4 MB | 480p, 600 kbps | ~142 MB |
+| 60 min (3600) | 16 kbps (16 kHz) | 7.2 MB | 360p, 350 kbps | ~172 MB |
+
+Both inputs send each 5-second piece as a bubbling `TANGY_MEDIA_CHUNK` event (`detail: {value, index, data}`), so the app can save it at once, and the whole recording as `TANGY_MEDIA_UPDATE` when it stops.
+
+`background` on `tangy-audio-recording` records the whole form with no buttons, from the moment the input appears. It stops when the form is submitted or closed. If the form is resumed, it records a new part: the events carry `part` (2, 3, ...), and the limit counts all parts together.
+
+```
+<tangy-audio-recording name="interview" label="Record the answer" max-duration="900"></tangy-audio-recording>
+
+<tangy-audio-recording name="session_audio" background></tangy-audio-recording>
+
+<tangy-video-capture name="reading" label="Record the child reading" max-duration="300"></tangy-video-capture>
+```

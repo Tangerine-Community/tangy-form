@@ -537,6 +537,8 @@ export class TangyForm extends PolymerElement {
 
   disconnectedCallback() {
     if (this.unsubscribe) this.unsubscribe()
+    // Lets form-wide work (a background audio recording) stop when the form is closed without submitting.
+    this.dispatchEvent(new CustomEvent('TANGY_FORM_DISCONNECTED'))
   }
 
   onFormResponseComplete(event) {

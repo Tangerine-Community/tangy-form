@@ -5,10 +5,17 @@ import '../style/tangy-element-styles.js'
 import '@polymer/iron-icon/iron-icon.js'
 import '@polymer/paper-button/paper-button.js'
 import {TangyInputBase} from '../tangy-input-base.js'
+import {recordingTier, DEFAULT_MAX_SECONDS, BACKGROUND_MAX_SECONDS, VIDEO_AUDIO_BITS_PER_SECOND} from '../util/recording-tiers.js'
 
 /**
  * `tangy-video-capture`
  *
+ * `max-duration` (seconds) sets the limit and the quality tier (util/recording-tiers.js): 5, 15,
+ * 30 or 60 min, rounded up, never past 60 min. Default 5 min. It sets the resolution over
+ * video-width/video-height. The recording stops by itself at the limit.
+ *
+ * Crash safety: a piece is sent every TIMESLICE_MS as a bubbling TANGY_MEDIA_CHUNK event
+ * ({value: input, index, data}); the whole video as TANGY_MEDIA_UPDATE when it stops.
  *
  * @customElement
  * @polymer
@@ -235,6 +242,11 @@ export class TangyVideoCapture extends TangyInputBase {
                 value: 'video',
                 reflectToAttribute: true
             },
+            maxDuration: {
+                type: Number,
+                value: 0,
+                reflectToAttribute: true
+            },
         }
     }
 
@@ -301,8 +313,13 @@ export class TangyVideoCapture extends TangyInputBase {
             this.$.gum.classList.add('recording-active')
             this.$.record.innerHTML = '<iron-icon icon="av:stop"></iron-icon> Stop'
             this.recordedBlobs = [];
+            this.chunkIndex = 0;
             const mimeType = this.codec
-            const options = {mimeType};
+            const options = {
+                mimeType,
+                videoBitsPerSecond: recordingTier(this._maxSeconds()).videoBitsPerSecond,
+                audioBitsPerSecond: VIDEO_AUDIO_BITS_PER_SECOND
+            };
 
             try {
                 this.mediaRecorder = new MediaRecorder(window.stream, options);
@@ -318,11 +335,13 @@ export class TangyVideoCapture extends TangyInputBase {
             // this.enableButtons(["#save"])
             this.mediaRecorder.onstop = (event) => {
                 console.log('Recorder stopped: ', event);
+                clearTimeout(this.maxTimer);
+                this.recording = false;
                 const blob = new Blob(this.recordedBlobs, {type: 'video/webm'});
                 const url = URL.createObjectURL(blob);
                 this.value = url
                 console.log('Recorded Blobs: ', this.recordedBlobs);
-                this.dispatchEvent(new CustomEvent('TANGY_MEDIA_UPDATE', {detail: {value: this}}))
+                this._emit('TANGY_MEDIA_UPDATE', {})
                 this.$.gum.classList.remove('recording-active')
                 this.$.gum.classList.add('recording-stopped')
                 const sleep = (milliseconds) => new Promise((res) => setTimeout(() => res(true), milliseconds))
@@ -331,14 +350,24 @@ export class TangyVideoCapture extends TangyInputBase {
                     this.$.record.innerHTML = '<iron-icon icon="camera-enhance"></iron-icon> Record'
                 })
             };
-            this.mediaRecorder.ondataavailable = this.handleDataAvailable;
-            this.mediaRecorder.start();
+            this.mediaRecorder.ondataavailable = (event) => {
+                this.handleDataAvailable(event);
+                if (event.data && event.data.size > 0) {
+                    this._emit('TANGY_MEDIA_CHUNK', {index: this.chunkIndex++, data: event.data});
+                }
+            };
+            this.mediaRecorder.start(TangyVideoCapture.TIMESLICE_MS);
+            clearTimeout(this.maxTimer);
+            this.maxTimer = setTimeout(() => {
+                if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') this.stopRecording();
+            }, this._maxSeconds() * 1000);
             console.log('MediaRecorder started', this.mediaRecorder);
         }
     }
 
     connectedCallback() {
         super.connectedCallback()
+        this._form = this.closest('tangy-form')
         this.shadowRoot.querySelector('#qnum-number').innerHTML = this.hasAttribute('question-number')
             ? `<label>${this.getAttribute('question-number')}</label>`
             : ''
@@ -378,11 +407,13 @@ export class TangyVideoCapture extends TangyInputBase {
         if (this.codec === '') {
             this.codec = 'video/webm;codecs=vp9'
         }
-        if (!this.videoWidth) {
-            this.videoWidth = 1280
+        // The max length sets the resolution; a form without one keeps its own width and height.
+        const tier = recordingTier(this._maxSeconds())
+        if (this.maxDuration || !this.videoWidth) {
+            this.videoWidth = tier.videoWidth
         }
-        if (!this.videoHeight) {
-            this.videoHeight = 720
+        if (this.maxDuration || !this.videoHeight) {
+            this.videoHeight = tier.videoHeight
         }
 
         this.playButton = this.shadowRoot.querySelector('paper-button#play');
@@ -489,8 +520,21 @@ export class TangyVideoCapture extends TangyInputBase {
     }
 
     stopRecording() {
+        clearTimeout(this.maxTimer);
         this.shadowRoot.querySelector('#centeredText').style.display = 'block'
-        this.mediaRecorder.stop();
+        if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') this.mediaRecorder.stop();
+    }
+
+    _maxSeconds() {
+        return Math.min(Number(this.maxDuration) || DEFAULT_MAX_SECONDS, BACKGROUND_MAX_SECONDS)
+    }
+
+    // Sends a media event. It bubbles to the tangy-form; once the input has left the page it is
+    // sent on the form itself so the app still gets it.
+    _emit(type, detail) {
+        const event = new CustomEvent(type, {bubbles: true, composed: true, detail: {value: this, ...detail}})
+        if (this.isConnected || !this._form) this.dispatchEvent(event)
+        else this._form.dispatchEvent(event)
     }
 
     async init(constraints) {
@@ -545,5 +589,8 @@ export class TangyVideoCapture extends TangyInputBase {
     }
 
 }
+
+// Video is sent in pieces every 5 s so a crash loses at most the last piece.
+TangyVideoCapture.TIMESLICE_MS = 5000
 
 window.customElements.define(TangyVideoCapture.is, TangyVideoCapture)

@@ -1,0 +1,167 @@
+// tangy-video-capture: the max length picks the quality, and video is saved in pieces as it records.
+// - `max-duration` (seconds) picks the tier (util/recording-tiers.js): resolution and bitrate. Default 5 min.
+// - Pieces every TIMESLICE_MS go out as bubbling TANGY_MEDIA_CHUNK events; the whole video as TANGY_MEDIA_UPDATE.
+// - The recording stops by itself at the max length.
+import { fixture, registerFixture, installFixtureTeardown, assert } from './karma-fixture.js';
+import '../tangy-form.js';
+import { TangyVideoCapture } from '../input/tangy-video-capture.js';
+
+registerFixture('VideoFixture', `
+<tangy-form id="video-form" title="Video form">
+  <tangy-form-item id="item1" title="1">
+    <tangy-video-capture name="video1"></tangy-video-capture>
+  </tangy-form-item>
+</tangy-form>
+`);
+
+registerFixture('Video60Fixture', `
+<tangy-form id="video-60-form" title="Video form">
+  <tangy-form-item id="item1" title="1">
+    <tangy-video-capture name="video1" max-duration="3600" video-width="1280" video-height="720"></tangy-video-capture>
+  </tangy-form-item>
+</tangy-form>
+`);
+
+registerFixture('VideoShortFixture', `
+<tangy-form id="video-short-form" title="Video form">
+  <tangy-form-item id="item1" title="1">
+    <tangy-video-capture name="video1" max-duration="0.5"></tangy-video-capture>
+  </tangy-form-item>
+</tangy-form>
+`);
+
+const DEFAULT_TIMESLICE_MS = TangyVideoCapture.TIMESLICE_MS;
+const RealMediaRecorder = window.MediaRecorder;
+const realGetUserMedia = navigator.mediaDevices.getUserMedia;
+let recorderOptions;
+let cameraConstraints;
+let drawTimer;
+
+function fakeCamera() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 48;
+  const ctx = canvas.getContext('2d');
+  let frame = 0;
+  drawTimer = setInterval(() => {
+    ctx.fillStyle = frame++ % 2 ? '#F26F10' : '#1E4F96';
+    ctx.fillRect(0, 0, 64, 48);
+  }, 30);
+  return canvas.captureStream(15);
+}
+
+function waitFor(condition, timeoutMs = 4000) {
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const check = () => {
+      if (condition()) return resolve();
+      if (Date.now() - started > timeoutMs) return reject(new Error('timed out waiting'));
+      setTimeout(check, 25);
+    };
+    check();
+  });
+}
+
+async function openVideo(name) {
+  const form = fixture(name);
+  form.newResponse();
+  form.querySelector('#item1').shadowRoot.querySelector('dom-if').render();
+  const input = form.querySelector('[name=video1]');
+  await waitFor(() => input.currentStream);
+  return { form, input };
+}
+
+function collect(element, name) {
+  const events = [];
+  element.addEventListener(name, (event) => events.push(event));
+  return events;
+}
+
+suite('tangy-video-capture', () => {
+  installFixtureTeardown();
+
+  setup(() => {
+    TangyVideoCapture.TIMESLICE_MS = 100;
+    cameraConstraints = [];
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      cameraConstraints.push(constraints);
+      return fakeCamera();
+    };
+    recorderOptions = [];
+    window.MediaRecorder = class extends RealMediaRecorder {
+      constructor(stream, options) {
+        super(stream, { ...options, mimeType: undefined });
+        recorderOptions.push(options);
+      }
+    };
+  });
+
+  teardown(() => {
+    clearInterval(drawTimer);
+    TangyVideoCapture.TIMESLICE_MS = DEFAULT_TIMESLICE_MS;
+    navigator.mediaDevices.getUserMedia = realGetUserMedia;
+    window.MediaRecorder = RealMediaRecorder;
+  });
+
+  test('pieces every 5 s', () => {
+    assert.equal(DEFAULT_TIMESLICE_MS, 5000);
+  });
+
+  test('default max length (5 min) records 720p at 1.5 Mbps with 32 kbps audio', async () => {
+    const { input } = await openVideo('VideoFixture');
+    input.startRecording();
+    input.stopRecording();
+    assert.equal(cameraConstraints[0].video.width, 1280);
+    assert.equal(cameraConstraints[0].video.height, 720);
+    assert.equal(recorderOptions[0].videoBitsPerSecond, 1500000);
+    assert.equal(recorderOptions[0].audioBitsPerSecond, 32000);
+  });
+
+  test('a 60 min max length records 360p at 350 kbps, over the old width and height', async () => {
+    const { input } = await openVideo('Video60Fixture');
+    input.startRecording();
+    input.stopRecording();
+    assert.equal(cameraConstraints[0].video.width, 640);
+    assert.equal(cameraConstraints[0].video.height, 360);
+    assert.equal(recorderOptions[0].videoBitsPerSecond, 350000);
+  });
+
+  test('pieces and the whole video reach the form as bubbling events', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    await waitFor(() => chunks.length >= 2);
+    input.stopRecording();
+    await waitFor(() => updates.length === 1);
+    assert.equal(chunks[0].detail.value, input);
+    assert.equal(chunks[0].detail.index, 0);
+    assert.equal(chunks[1].detail.index, 1);
+    assert.instanceOf(chunks[0].detail.data, Blob);
+    assert.equal(updates[0].detail.value, input);
+    assert.match(input.value, /^blob:/);
+  });
+
+  test('a new recording starts its pieces again from 0', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    await waitFor(() => chunks.length >= 1);
+    input.stopRecording();
+    await waitFor(() => updates.length === 1);
+    chunks.length = 0;
+    input.startRecording();
+    await waitFor(() => chunks.length >= 1);
+    input.stopRecording();
+    assert.equal(chunks[0].detail.index, 0);
+  });
+
+  test('stops by itself at the max length', async () => {
+    const { form, input } = await openVideo('VideoShortFixture');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    await waitFor(() => updates.length === 1);
+    assert.isFalse(input.recording);
+  });
+});

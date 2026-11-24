@@ -1,0 +1,306 @@
+// tangy-audio-recording: crash-safe Opus recording.
+// - The recorder hands over a piece every TIMESLICE_MS (TANGY_MEDIA_CHUNK) so the app can save it as it goes.
+// - TANGY_MEDIA_UPDATE bubbles to the form, where the Tangerine player listens; before, it never reached it.
+// - `max-duration` (seconds) picks the tier: 5, 15, 30 or 60 min. A longer limit means a lower bitrate, so the file
+//   never grows past the tier's size. Default 5 min; 60 min for background. The recording stops at the limit.
+// - A resumed background form records a new part (part 2, 3, ...); the limit counts all parts together.
+// - `background` records the whole form: it survives section changes and stops on submit or when the form closes.
+import { fixture, registerFixture, installFixtureTeardown, assert } from './karma-fixture.js';
+import '../tangy-form.js';
+import { TangyAudioRecording } from '../input/tangy-audio-recording.js';
+import { recordingTier } from '../util/recording-tiers.js';
+
+registerFixture('AudioFixture', `
+<tangy-form id="audio-form" title="Audio form">
+  <tangy-form-item id="item1" title="1">
+    <tangy-audio-recording name="audio1"></tangy-audio-recording>
+  </tangy-form-item>
+</tangy-form>
+`);
+
+registerFixture('BackgroundShortFixture', `
+<tangy-form id="bg-short-form" title="Background audio form">
+  <tangy-form-item id="item1" title="1">
+    <tangy-audio-recording name="bg1" background max-duration="0.5"></tangy-audio-recording>
+  </tangy-form-item>
+</tangy-form>
+`);
+
+registerFixture('Background30Fixture', `
+<tangy-form id="bg-30-form" title="Background audio form">
+  <tangy-form-item id="item1" title="1">
+    <tangy-audio-recording name="bg1" background max-duration="1800"></tangy-audio-recording>
+  </tangy-form-item>
+</tangy-form>
+`);
+
+registerFixture('BackgroundAudioFixture', `
+<tangy-form id="bg-form" title="Background audio form">
+  <tangy-form-item id="item1" title="1">
+    <tangy-audio-recording name="bg1" background></tangy-audio-recording>
+  </tangy-form-item>
+</tangy-form>
+`);
+
+const DEFAULTS = {
+  TIMESLICE_MS: TangyAudioRecording.TIMESLICE_MS,
+};
+const RealMediaRecorder = window.MediaRecorder;
+const realGetUserMedia = navigator.mediaDevices.getUserMedia;
+let recorderOptions;
+
+function fakeMicrophone() {
+  const ctx = new AudioContext();
+  const oscillator = ctx.createOscillator();
+  const destination = ctx.createMediaStreamDestination();
+  oscillator.connect(destination);
+  oscillator.start();
+  return destination.stream;
+}
+
+function waitFor(condition, timeoutMs = 4000) {
+  return new Promise((resolve, reject) => {
+    const started = Date.now();
+    const check = () => {
+      if (condition()) return resolve();
+      if (Date.now() - started > timeoutMs) return reject(new Error('timed out waiting'));
+      setTimeout(check, 25);
+    };
+    check();
+  });
+}
+
+// Opens the form like the app does, so the first section renders its inputs.
+function openForm(name) {
+  const form = fixture(name);
+  form.newResponse();
+  form.querySelector('#item1').shadowRoot.querySelector('dom-if').render();
+  return form;
+}
+
+function collect(element, name) {
+  const events = [];
+  element.addEventListener(name, (event) => events.push(event));
+  return events;
+}
+
+suite('tangy-audio-recording', () => {
+  installFixtureTeardown();
+
+  setup(() => {
+    TangyAudioRecording.TIMESLICE_MS = 100;
+    navigator.mediaDevices.getUserMedia = async () => fakeMicrophone();
+    recorderOptions = [];
+    window.MediaRecorder = class extends RealMediaRecorder {
+      constructor(stream, options) {
+        super(stream, options);
+        recorderOptions.push(options);
+      }
+    };
+  });
+
+  teardown(() => {
+    Object.assign(TangyAudioRecording, DEFAULTS);
+    navigator.mediaDevices.getUserMedia = realGetUserMedia;
+    window.MediaRecorder = RealMediaRecorder;
+  });
+
+  test('pieces every 5 s', () => {
+    assert.equal(DEFAULTS.TIMESLICE_MS, 5000);
+  });
+
+  test('tiers: the max length picks the bitrate, rounding up to the next tier, never past 60 min', () => {
+    const audio = (seconds) => recordingTier(seconds).audioBitsPerSecond;
+    assert.equal(audio(300), 64000);
+    assert.equal(audio(900), 32000);
+    assert.equal(audio(1800), 24000);
+    assert.equal(audio(3600), 16000);
+    assert.equal(audio(120), 64000);
+    assert.equal(audio(600), 32000);
+    assert.equal(audio(7200), 16000);
+    assert.equal(recordingTier(7200).maxSeconds, 3600);
+  });
+
+  test('a longer max length records at its tier bitrate', async () => {
+    const form = openForm('AudioFixture');
+    const input = form.querySelector('[name=audio1]');
+    input.maxDuration = 1800;
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    input.startRecording();
+    await waitFor(() => chunks.length >= 1);
+    input.stopRecording();
+    assert.equal(recorderOptions[0].audioBitsPerSecond, 24000);
+  });
+
+  test('pieces and the final recording reach the form as bubbling events, as Opus webm', async () => {
+    const form = openForm('AudioFixture');
+    const input = form.querySelector('[name=audio1]');
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    await waitFor(() => chunks.length >= 2);
+    input.stopRecording();
+    await waitFor(() => updates.length === 1);
+    assert.equal(recorderOptions[0].audioBitsPerSecond, 64000);
+    assert.equal(chunks[0].detail.value, input);
+    assert.equal(chunks[0].detail.index, 0);
+    assert.equal(chunks[1].detail.index, 1);
+    assert.instanceOf(chunks[0].detail.data, Blob);
+    assert.equal(updates[0].detail.value, input);
+    assert.equal(input.audioBlob.type, 'audio/webm');
+    assert.isAbove(input.audioBlob.size, 0);
+    assert.match(input.value, /^blob:/);
+  });
+
+  test('a normal recording stops by itself at the limit', async () => {
+    const form = openForm('AudioFixture');
+    const input = form.querySelector('[name=audio1]');
+    input.maxDuration = 0.5;
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    await waitFor(() => updates.length === 1);
+    assert.isFalse(input.isRecording);
+  });
+
+  test('a new recording after Delete holds only its own pieces', async () => {
+    const form = openForm('AudioFixture');
+    const input = form.querySelector('[name=audio1]');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    input.startRecording();
+    await waitFor(() => chunks.length >= 2);
+    input.stopRecording();
+    await waitFor(() => updates.length === 1);
+    input.deleteRecording();
+    chunks.length = 0;
+    input.startRecording();
+    await waitFor(() => chunks.length >= 1);
+    input.stopRecording();
+    await waitFor(() => updates.length === 2);
+    assert.equal(chunks[0].detail.index, 0);
+    const secondTotal = chunks.reduce((sum, e) => sum + e.detail.data.size, 0);
+    assert.equal(input.audioBlob.size, secondTotal);
+  });
+
+  test('leaving the section while recording still delivers the recording to the form', async () => {
+    const form = openForm('AudioFixture');
+    const input = form.querySelector('[name=audio1]');
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    await waitFor(() => chunks.length >= 1);
+    input.remove();
+    await waitFor(() => updates.length === 1);
+    assert.equal(updates[0].detail.value.name, 'audio1');
+    assert.isAbove(updates[0].detail.value.audioBlob.size, 0);
+  });
+
+  suite('background', () => {
+    test('a background recording with a shorter max length records at that tier', async () => {
+      const form = openForm('Background30Fixture');
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      await waitFor(() => chunks.length >= 1);
+      assert.equal(recorderOptions[0].audioBitsPerSecond, 24000);
+    });
+
+    test('starts by itself at 16 kbps, hides the buttons and keeps recording after its section closes', async () => {
+      const form = openForm('BackgroundAudioFixture');
+      const input = form.querySelector('[name=bg1]');
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      await waitFor(() => chunks.length >= 1);
+      assert.equal(recorderOptions[0].audioBitsPerSecond, 16000);
+      assert.equal(input.shadowRoot.querySelector('#startRecording').style.display, 'none');
+      assert.equal(input.shadowRoot.querySelector('#stopRecording').style.display, 'none');
+      assert.notEqual(input.shadowRoot.querySelector('#background-indicator').style.display, 'none');
+      input.remove();
+      const before = chunks.length;
+      await waitFor(() => chunks.length > before);
+      assert.equal(recorderOptions.length, 1);
+    });
+
+    test('a background input shown again joins the running recording instead of starting another', async () => {
+      const form = openForm('BackgroundAudioFixture');
+      const item = form.querySelector('#item1');
+      const input = form.querySelector('[name=bg1]');
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      await waitFor(() => chunks.length >= 1);
+      input.remove();
+      item.appendChild(input);
+      await waitFor(() => chunks.length >= 3);
+      assert.equal(recorderOptions.length, 1);
+      assert.isTrue(input.isRecording);
+    });
+
+    test('stops and delivers the recording when the form is submitted', async () => {
+      const form = openForm('BackgroundAudioFixture');
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+      await waitFor(() => chunks.length >= 1);
+      form.dispatchEvent(new CustomEvent('tangy-form-complete'));
+      await waitFor(() => updates.length === 1);
+      assert.equal(updates[0].detail.value.name, 'bg1');
+      assert.equal(updates[0].detail.value.audioBlob.type, 'audio/webm');
+    });
+
+    test('stops and delivers the recording when the form is closed without submitting', async () => {
+      const form = openForm('BackgroundAudioFixture');
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+      await waitFor(() => chunks.length >= 1);
+      form.remove();
+      await waitFor(() => updates.length === 1);
+      assert.isAbove(updates[0].detail.value.audioBlob.size, 0);
+    });
+
+    test('stops by itself at the background limit', async () => {
+      const form = openForm('BackgroundShortFixture');
+      const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+      await waitFor(() => updates.length === 1);
+      assert.equal(updates[0].detail.value.name, 'bg1');
+    });
+
+    test('the first background recording is part 1, and its pieces say so', async () => {
+      const form = openForm('BackgroundAudioFixture');
+      const input = form.querySelector('[name=bg1]');
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      await waitFor(() => chunks.length >= 1);
+      assert.equal(chunks[0].detail.part, 1);
+      assert.equal(input.part, 1);
+    });
+
+    test('a resumed form records the next part and keeps the seconds already recorded', async () => {
+      const form = openForm('BackgroundAudioFixture');
+      const input = form.querySelector('[name=bg1]');
+      // The form restores the saved answer, as tangy-form-item reflect() does on resume.
+      input.setProps({ name: 'bg1', part: 2, recordedSeconds: 40 });
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+      await waitFor(() => chunks.length >= 2);
+      assert.equal(chunks[0].detail.part, 3);
+      assert.equal(chunks[0].detail.index, 0);
+      assert.equal(input.part, 3);
+      assert.isAtLeast(input.recordedSeconds, 40);
+      form.dispatchEvent(new CustomEvent('tangy-form-complete'));
+      await waitFor(() => updates.length === 1);
+      assert.equal(updates[0].detail.part, 3);
+    });
+
+    test('the limit counts the parts already recorded', async () => {
+      const form = openForm('BackgroundAudioFixture');
+      const input = form.querySelector('[name=bg1]');
+      input.setProps({ name: 'bg1', part: 1, recordedSeconds: 3599.5 });
+      const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+      await waitFor(() => updates.length === 1);
+      assert.isFalse(input.isRecording);
+    });
+
+    test('nothing is recorded once the limit is used up', async () => {
+      const form = openForm('BackgroundAudioFixture');
+      const input = form.querySelector('[name=bg1]');
+      input.setProps({ name: 'bg1', part: 4, recordedSeconds: 3600 });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      assert.equal(recorderOptions.length, 0);
+      assert.equal(input.part, 4);
+    });
+  });
+});

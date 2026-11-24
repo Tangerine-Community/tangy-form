@@ -1,5 +1,17 @@
 # CHANGELOG
 
+## Unreleased
+
+`tangy-audio-recording`: fix: audio is saved while it records. The recorder hands over a piece every 5 s as a bubbling `TANGY_MEDIA_CHUNK` event (`{value, index, data}`), and the whole recording goes out as a bubbling `TANGY_MEDIA_UPDATE`, even after the input has left the page. Before, all audio stayed in memory until Stop, leaving the screen while recording threw it away, and the WAV conversion after Stop could fail silently. Recordings are now Opus `audio/webm` only (functional change: no more WAV).
+
+`tangy-audio-recording`: new `max-duration` (seconds): 5, 15, 30 or 60 min, rounded up, never past 60. The length picks the bitrate (64, 32, 24 or 16 kbps; `util/recording-tiers.js`) and the recording stops by itself at it. Default 5 min (functional change: there was no limit).
+
+`tangy-audio-recording`: new `background`: records the whole form with no buttons, from the moment the input appears; it stops when the form is submitted or closed, or at the max length (default 60 min). A resumed form records the next part (`part` 2, 3, ... in the event detail) and the limit counts every part (`recordedSeconds`, saved with the answer).
+
+`tangy-video-capture`: video is saved every 5 s like audio (`TANGY_MEDIA_CHUNK`; `TANGY_MEDIA_UPDATE` now bubbles), and `max-duration` picks the resolution and bitrate (720p 1.5 Mbps, 720p 1 Mbps, 480p 600 kbps, 360p 350 kbps; audio 32 kbps) and stops the recording at the limit. A form with no `max-duration` keeps its own `video-width` / `video-height` (functional change: video now has a 5 min default limit and a bitrate cap).
+
+`tangy-form`: sends `TANGY_FORM_DISCONNECTED` on itself when it leaves the page, so a background recording can stop.
+
 ## v4.52.1
 
 `tangy-consent`: fix: tapping No now ends the form exactly like Submit (fires `tangy-form-complete` and `after-submit`, or `after-resubmit` on an unlocked form), so an online survey uploads a No response and the Tangerine tablet saves it and leaves the form (functional change on the tablet: it used to stay on the response view).

@@ -8,9 +8,26 @@ import '@polymer/iron-icons/editor-icons.js';
 import '@polymer/iron-icon/iron-icon.js';
 import "@polymer/paper-button/paper-button.js";
 import { TangyInputBase } from "../tangy-input-base.js";
-import { getWaveBlob } from "../util/webmToWavConverter.js";
 import AudioMotionAnalyzer from 'audiomotion-analyzer';
+import { recordingTier, DEFAULT_MAX_SECONDS, BACKGROUND_MAX_SECONDS } from '../util/recording-tiers.js';
 
+/**
+ * Records Opus audio (audio/webm) with the browser's MediaRecorder.
+ *
+ * Crash safety: the recorder hands over a piece every TIMESLICE_MS. Each piece is sent as a
+ * bubbling TANGY_MEDIA_CHUNK event ({value: input, index, data}) so the app can save it at once;
+ * a crash loses at most the last piece. The whole recording is sent as TANGY_MEDIA_UPDATE when
+ * the recording stops. Both events reach the tangy-form even when the input has left the page.
+ *
+ * `max-duration` (seconds) sets the limit and the quality tier (util/recording-tiers.js): 5, 15,
+ * 30 or 60 min, rounded up, never past 60 min. The recording stops by itself at the limit.
+ * Default 5 min; 60 min for background.
+ *
+ * `background`: records the whole form. It starts when the input first appears, keeps running
+ * across sections, and stops when the form is submitted, when the form is closed, or at the limit.
+ * A resumed form records the next part (`part` 2, 3, ...; events carry `part`), and the limit
+ * counts every part (`recordedSeconds`). Both are saved with the answer.
+ */
 export class TangyAudioRecording extends TangyInputBase {
   static get template() {
     return html`
@@ -38,9 +55,6 @@ export class TangyAudioRecording extends TangyInputBase {
         paper-button#startRecording {
             width: 100%;
         }
-        paper-button#startRecording {
-            width: 100%;
-        }
         paper-button {
            background-color: var(--accent-color, #ccc);
         }
@@ -51,6 +65,17 @@ export class TangyAudioRecording extends TangyInputBase {
           display: flex;
           align-items: center;
           gap: 4px; /* Optional: adds space between analyzer and button */
+        }
+        #background-indicator {
+          align-items: center;
+          gap: 6px;
+          font-size: 14px;
+        }
+        #background-indicator .dot {
+          width: 10px;
+          height: 10px;
+          border-radius: 50%;
+          background-color: #EF4B28;
         }
       </style>
       <div id="qnum-number"></div>
@@ -81,6 +106,7 @@ export class TangyAudioRecording extends TangyInputBase {
             ><iron-icon icon="delete"></iron-icon>
           </paper-button>
           <span id="audio-motion-container"></span>
+          <span id="background-indicator"><span class="dot"></span> [[t.recording]]</span>
           <span id="recording-time">[[recordingTime]]</span>
         </div>
          <!-- this element is hidden, and used for playback only -->
@@ -93,7 +119,7 @@ export class TangyAudioRecording extends TangyInputBase {
   }
   static get is() {
     return 'tangy-audio-recording'
-}
+  }
   static get properties() {
     return {
       name: {
@@ -177,66 +203,71 @@ export class TangyAudioRecording extends TangyInputBase {
       },
       dataType: {
         type: String,
-        value: 'audio/wav',
+        value: 'audio/webm',
         reflectToAttribute: true
       },
-      durationSeconds: { 
-        type: Number, 
-        value: 0 
+      durationSeconds: {
+        type: Number,
+        value: 0
       },
-      minDuration: { 
-        type: Number, 
-        value: 0, 
-        reflectToAttribute: true 
+      minDuration: {
+        type: Number,
+        value: 0,
+        reflectToAttribute: true
+      },
+      background: {
+        type: Boolean,
+        value: false,
+        reflectToAttribute: true
+      },
+      maxDuration: {
+        type: Number,
+        value: 0,
+        reflectToAttribute: true
+      },
+      // Background only: the last part recorded, and the seconds recorded in all parts.
+      part: {
+        type: Number,
+        value: 0
+      },
+      recordedSeconds: {
+        type: Number,
+        value: 0
       },
     };
   }
 
   connectedCallback() {
     super.connectedCallback();
-        this.shadowRoot.querySelector("#qnum-number").innerHTML = this.hasAttribute(
+    this.shadowRoot.querySelector("#qnum-number").innerHTML = this.hasAttribute(
       "question-number"
     )
       ? `<label>${this.getAttribute("question-number")}</label>`
       : "";
 
-    this.audioChunks = [];
+    this._form = this.closest('tangy-form');
 
     // initial state of hiding/showing elements -- only show the record button
-    this.shadowRoot.querySelector("#stopRecording").style.display = "none";
-    this.shadowRoot.querySelector("#playRecording").style.display = "none";
-    this.shadowRoot.querySelector("#pausePlayback").style.display = "none";
-    this.shadowRoot.querySelector("#deleteRecording").style.display = "none";
-    this.shadowRoot.querySelector("#recording-time").style.display = "none";
-    this.shadowRoot.querySelector("#audio-motion-container").style.display = "none";
+    this._show({ startRecording: !this.background });
+    // Background recording belongs to a form: it needs the form to know when to stop. An input the
+    // section already removed again (its first render) must not start one.
+    if (this.background && this.isConnected && this._form) this._joinOrStartBackground();
   }
 
   disconnectedCallback() {
-    if (this.isRecording && this.mediaRecorder) {
-      this.isRecording = false;
-      if (this.mediaRecorder.state == "active") {
-        this.mediaRecorder.stop();
-      }
-      clearInterval(this.recordingInterval);
-    }
+    clearInterval(this.recordingInterval);
+    // A background recording belongs to the form and keeps running; a normal one stops,
+    // and its recording still reaches the form (see _emit).
+    if (!this.background && this.isRecording) this.stopRecording();
     if (this.$.audioPlayback) {
-          this.$.audioPlayback.pause();
+      this.$.audioPlayback.pause();
     }
-    this.audioChunks = [];
-    this.audioBlob = null;
-    this.audioMotion.disconnectInput(this.micStream);
-    this.audioMotion.volume = 1;
-    if (this.audioMotion) this.audioMotion.destroy();
-    this.mediaRecorder = null;
-    if (this.mediaStream) {
-      this.mediaStream.getTracks().forEach(track => track.stop());
+    this._disconnectMic();
+    if (this.audioMotion) {
+      this.audioMotion.volume = 1;
+      this.audioMotion.destroy();
+      this.audioMotion = null;
     }
-    this.mediaStream = null;
-    if (this.micStream) {
-      this.micStream.disconnect();
-    }
-    this.micStream = null;
-
     super.disconnectedCallback();
   }
 
@@ -246,20 +277,22 @@ export class TangyAudioRecording extends TangyInputBase {
       record: t("record"),
       stop: t("stop"),
       play: t("play"),
-      delete: t("delete")
+      delete: t("delete"),
+      recording: t("Recording")
     };
 
     this.shadowRoot.querySelector("#hintText").innerHTML = this.hintText;
     this.shadowRoot.querySelector("#label").innerHTML = this.label;
 
-    this._initAudioMotion();
+    // A background recording has no player or level meter, so it needs no audio context.
+    if (!this.background) this._initAudioMotion();
   }
 
   _initAudioMotion() {
     const container = this.shadowRoot.getElementById('audio-motion-container');
     this.audioMotion = new AudioMotionAnalyzer(container, {
       mode: 10,
-      overlay: true, 
+      overlay: true,
       showBgColor: false,
       bgAlpha: 0,
       useCanvas: true,
@@ -276,46 +309,43 @@ export class TangyAudioRecording extends TangyInputBase {
       maxDecibels: -25,
       smoothing: 0.6
     });
-    
+
     this.audioMotion.registerGradient('simpleOrange', { colorStops: [{ color: 'orangered' }] });
     this.audioMotion.gradient = 'simpleOrange';
-    
+
     this.audioPlaybackSource = this.audioMotion.audioCtx.createMediaElementSource(this.$.audioPlayback);
     this.audioMotion.connectInput(this.audioPlaybackSource);
   }
 
+  // Shows the listed controls (by id) and hides the rest.
+  _show(visible) {
+    const ids = ['startRecording', 'stopRecording', 'playRecording', 'pausePlayback',
+      'deleteRecording', 'recording-time', 'audio-motion-container', 'background-indicator'];
+    ids.forEach(id => {
+      this.shadowRoot.querySelector(`#${id}`).style.display = visible[id] ? "inline-flex" : "none";
+    });
+  }
+
   reflect() {
+    if (this.background) return;
     if (!this.$.audioPlayback || this.$.audioPlayback.src == '') return;
 
     this.value = this.$.audioPlayback.src
     if (this.value && this.value !== '') {
-      this.shadowRoot.querySelector("#startRecording").style.display = "none";
-
-      this.shadowRoot.querySelector("#audio-motion-container").style.display = "inline-flex";
-      this.shadowRoot.querySelector("#recording-time").style.display = "inline-flex";
-
       if (this.isRecording) {
-        this.shadowRoot.querySelector("#playRecording").style.display = "none";
-        this.shadowRoot.querySelector("#pausePlayback").style.display = "none";
-        this.shadowRoot.querySelector("#stopRecording").style.display = "inline-flex";
-        this.shadowRoot.querySelector("#deleteRecording").style.display = "none";
+        this._show({ stopRecording: true, 'recording-time': true, 'audio-motion-container': true });
       } else if (this.isPlaying) {
-        this.shadowRoot.querySelector("#playRecording").style.display = "none";
-        this.shadowRoot.querySelector("#pausePlayback").style.display = "inline-flex";
-        this.shadowRoot.querySelector("#deleteRecording").style.display = "inline-flex";
+        this._show({ pausePlayback: true, deleteRecording: true, 'recording-time': true, 'audio-motion-container': true });
       } else {
-        this.shadowRoot.querySelector("#playRecording").style.display = "inline-flex";
-        this.shadowRoot.querySelector("#pausePlayback").style.display = "none";
-        this.shadowRoot.querySelector("#deleteRecording").style.display = "inline-flex";
+        this._show({ playRecording: true, deleteRecording: true, 'recording-time': true, 'audio-motion-container': true });
       }
     }
-
   }
 
   onInvalidChange(value) {
     if (this.shadowRoot.querySelector('#error-text')) {
       this.shadowRoot.querySelector('#error-text').innerHTML = this.invalid
-        ? `<iron-icon icon="error"></iron-icon> 
+        ? `<iron-icon icon="error"></iron-icon>
            <div> ${ this.hasAttribute('error-text') ? this.getAttribute('error-text') : this.errorText } </div>`
         : ''
     }
@@ -328,6 +358,12 @@ export class TangyAudioRecording extends TangyInputBase {
   }
 
   validate() {
+    // A background recording runs while the assessor moves through the form.
+    if (this.background) {
+      this.errorText = "";
+      this.invalid = false;
+      return true;
+    }
     if (this.isRecording) {
       // do this before setting invalid to true
       this.errorText = t("Stop the recording before continuing");
@@ -352,120 +388,236 @@ export class TangyAudioRecording extends TangyInputBase {
   }
 
   onDisabledChange() {
-    if (this.disabled) {
-      this.shadowRoot.querySelector("#startRecording").setAttribute("disabled", "disabled");
-      this.shadowRoot.querySelector("#stopRecording").setAttribute("disabled", "disabled");
-      this.shadowRoot.querySelector("#playRecording").setAttribute("disabled", "disabled");
-      this.shadowRoot.querySelector("#pausePlayback").setAttribute("disabled", "disabled");
-      this.shadowRoot.querySelector("#deleteRecording").setAttribute("disabled", "disabled");
-    } else {
-      this.shadowRoot.querySelector("#startRecording").removeAttribute("disabled");
-      this.shadowRoot.querySelector("#stopRecording").removeAttribute("disabled");
-      this.shadowRoot.querySelector("#playRecording").removeAttribute("disabled");
-      this.shadowRoot.querySelector("#pausePlayback").removeAttribute("disabled");
-      this.shadowRoot.querySelector("#deleteRecording").removeAttribute("disabled");
-    }
+    ['startRecording', 'stopRecording', 'playRecording', 'pausePlayback', 'deleteRecording'].forEach(id => {
+      const button = this.shadowRoot.querySelector(`#${id}`);
+      if (this.disabled) button.setAttribute("disabled", "disabled");
+      else button.removeAttribute("disabled");
+    });
   }
 
   validate_back() {
-    if (this.isRecording) {
+    if (this.isRecording && !this.background) {
       this.errorText =  t("Stop the recording before continuing"); // do this before setting invalid to true
       this.invalid = true;
       return false;
     }
     return true;
   }
-  
-  startRecording() {
+
+  // Sends a media event. It bubbles to the tangy-form; once the input has left the page
+  // (section closed, form exited) it is sent on the form itself so the app still gets it.
+  _emit(type, detail) {
+    const event = new CustomEvent(type, { bubbles: true, composed: true, detail: { value: this, ...detail } });
+    if (this.isConnected || !this._form) this.dispatchEvent(event);
+    else this._form.dispatchEvent(event);
+  }
+
+  async startRecording() {
     if (this.isRecording) return;
     this.isRecording = true;
-    navigator.mediaDevices
-      .getUserMedia({ audio: true })
-      .then((stream) => {
-        this.mediaStream = stream;
-        this.mediaRecorder = new MediaRecorder(this.mediaStream);
-        this.mediaRecorder.ondataavailable = (e) => { if (e.data.size > 0) this.audioChunks.push(e.data); };
-        this.mediaRecorder.onstop = (async () => {
-          const webmBlob = new Blob(this.audioChunks, { type: this.mediaRecorder.mimeType });
-          if (webmBlob.size === 0) return;
+    this.audioBlob = null;
+    this.audioChunks = [];
+    const background = this.background;
+    const registry = background && this._form ? (this._form._tangyAudioSessions = this._form._tangyAudioSessions || {}) : null;
+    // Reserve the slot before the microphone prompt so a second connect joins instead of starting again.
+    const session = { owner: this, chunks: [], index: 0, finished: false, cancelled: false };
+    if (registry) registry[this.name] = session;
+    this._session = session;
 
-          try {
-            const buffer = await webmBlob.arrayBuffer();
-            const audioBuffer = await this.audioMotion.audioCtx.decodeAudioData(buffer);
-            this.audioBlob = getWaveBlob(audioBuffer, false);
-            this.value = URL.createObjectURL(this.audioBlob);
-            this.dispatchEvent(new CustomEvent("TANGY_MEDIA_UPDATE", { detail: { value: this } }));
-            this.validate(); // Run validation immediately after processing
-          } catch (err) {
-            console.error("Audio conversion failed", err);
-          } finally {
-            if (this.mediaStream) this.mediaStream.getTracks().forEach(track => track.stop());
-            if (this.micStream) {
-              this.audioMotion.disconnectInput(this.micStream);
-              this.audioMotion.volume = 1;
-            }
-          }
-        });
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (error) {
+      console.error("Error accessing microphone", error);
+      session.finished = true;
+      session.owner._recordingFailed(t("Unable to access the microphone"));
+      return;
+    }
+    if (session.cancelled) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
 
-        this.mediaRecorder.start();
-        this.audioBlob = null;
-        this.shadowRoot.querySelector("#startRecording").style.display = "none";
-        this.shadowRoot.querySelector("#stopRecording").style.display = "inline-flex";
-        this.shadowRoot.querySelector("#audio-motion-container").style.display = "inline-flex";
-        this.shadowRoot.querySelector("#recording-time").style.display = "inline-flex";
+    // Read after the microphone prompt: a resumed form restores part and recordedSeconds by then.
+    const maxSeconds = Math.min(Number(this.maxDuration) || (background ? BACKGROUND_MAX_SECONDS : DEFAULT_MAX_SECONDS), BACKGROUND_MAX_SECONDS);
+    const previousSeconds = background ? (Number(this.recordedSeconds) || 0) : 0;
+    session.previousSeconds = previousSeconds;
+    const remainingSeconds = maxSeconds - previousSeconds;
+    if (remainingSeconds <= 0) {
+      stream.getTracks().forEach(track => track.stop());
+      session.finished = true;
+      this.isRecording = false;
+      this._show({ 'recording-time': true });
+      return;
+    }
+    if (background) {
+      session.part = (Number(this.part) || 0) + 1;
+      this.part = session.part;
+    }
 
-        // create stream using audioMotion audio context
-        this.micStream = this.audioMotion.audioCtx.createMediaStreamSource(this.mediaStream);
-        // connect microphone stream to analyzer
-        this.audioMotion.connectInput( this.micStream );
-        // mute output to prevent feedback loops from the speakers
-        this.audioMotion.volume = 0;
+    const recorder = new MediaRecorder(stream, {
+      audioBitsPerSecond: recordingTier(maxSeconds).audioBitsPerSecond
+    });
+    session.stream = stream;
+    session.recorder = recorder;
+    this.mediaRecorder = recorder;
+    this.mediaStream = stream;
+    recorder.ondataavailable = (e) => {
+      if (!e.data || e.data.size === 0) return;
+      session.chunks.push(e.data);
+      if (background) session.owner.recordedSeconds = previousSeconds + (Date.now() - session.startTime) / 1000;
+      session.owner._emit("TANGY_MEDIA_CHUNK", { index: session.index++, data: e.data, ...(background ? { part: session.part } : {}) });
+    };
+    recorder.onstop = () => {
+      clearTimeout(session.maxTimer);
+      stream.getTracks().forEach(track => track.stop());
+      session.finished = true;
+      if (session.removeFormListeners) session.removeFormListeners();
+      session.owner._finishRecording(session);
+    };
+    recorder.start(TangyAudioRecording.TIMESLICE_MS);
+    session.startTime = Date.now();
+    this.startTime = session.startTime;
+    session.maxTimer = setTimeout(() => {
+      if (background) this._stopSession(session);
+      else session.owner.stopRecording();
+    }, remainingSeconds * 1000);
 
-        this.recordingInterval = setInterval(() => {
-          const currentTime = new Date().getTime();
-          const elapsedTime = currentTime - this.startTime;
-          const minutes = Math.floor(elapsedTime / 60000);
-          const seconds = Math.floor((elapsedTime % 60000) / 1000);
-          this.recordingTime = `${String(minutes).padStart(2, "0")}:${String(
-            seconds
-          ).padStart(2, "0")}`;
-          this.durationSeconds = Math.floor(elapsedTime / 1000);
-        }, 1000);
-        this.startTime = new Date().getTime();
-      })
-      .catch((error) => {
-        this.isRecording = false;
-        console.error("Error accessing microphone", error);
-      });
+    if (background) {
+      this._listenForFormEnd(session);
+      this._showBackground(session);
+      return;
+    }
+
+    this._show({ stopRecording: true, 'audio-motion-container': true, 'recording-time': true });
+    if (this.audioMotion) {
+      // create stream using audioMotion audio context
+      this.micStream = this.audioMotion.audioCtx.createMediaStreamSource(stream);
+      // connect microphone stream to analyzer
+      this.audioMotion.connectInput(this.micStream);
+      // mute output to prevent feedback loops from the speakers
+      this.audioMotion.volume = 0;
+    }
+    this._startClock(session);
   }
 
   stopRecording() {
+    const session = this._session;
     this.isRecording = false;
-
-    if (this.mediaRecorder.state == "recording") {
-      this.mediaRecorder.stop();
-    }
     clearInterval(this.recordingInterval);
-    this.shadowRoot.querySelector("#stopRecording").style.display = "none";
-    this.shadowRoot.querySelector("#startRecording").style.display = "none";
-    this.shadowRoot.querySelector("#playRecording").style.display = "inline-flex";
-    this.shadowRoot.querySelector("#deleteRecording").style.display = "inline-flex";
-    this.shadowRoot.querySelector("#recording-time").style.display = "inline-flex";
+    if (session) this._stopSession(session);
+    this._show({ playRecording: true, deleteRecording: true, 'recording-time': true, 'audio-motion-container': true });
+  }
+
+  _stopSession(session) {
+    clearTimeout(session.maxTimer);
+    if (!session.recorder) {
+      // Still waiting for the microphone: drop the recording when it arrives.
+      session.cancelled = true;
+      session.finished = true;
+      return;
+    }
+    if (session.recorder.state !== "inactive") session.recorder.stop();
+  }
+
+  _finishRecording(session) {
+    this.isRecording = false;
+    clearInterval(this.recordingInterval);
+    this._disconnectMic();
+    const blob = new Blob(session.chunks, { type: 'audio/webm' });
+    this.audioChunks = session.chunks;
+    if (blob.size === 0) {
+      this._recordingFailed(t("The recording failed. Please record again."));
+      return;
+    }
+    this.durationSeconds = Math.floor((Date.now() - session.startTime) / 1000);
+    if (session.part) this.recordedSeconds = session.previousSeconds + (Date.now() - session.startTime) / 1000;
+    this.audioBlob = blob;
+    this.value = URL.createObjectURL(blob);
+    this._emit("TANGY_MEDIA_UPDATE", session.part ? { part: session.part } : {});
+    if (this.background) {
+      this._show({ 'recording-time': true });
+      return;
+    }
+    this.validate();
+  }
+
+  _recordingFailed(message) {
+    this.isRecording = false;
+    clearInterval(this.recordingInterval);
+    this.errorText = message;
+    this.invalid = true;
+    this._show({ startRecording: !this.background });
+  }
+
+  _disconnectMic() {
+    if (this.micStream) {
+      if (this.audioMotion) {
+        this.audioMotion.disconnectInput(this.micStream);
+        this.audioMotion.volume = 1;
+      }
+      this.micStream.disconnect();
+      this.micStream = null;
+    }
+  }
+
+  _startClock(session) {
+    clearInterval(this.recordingInterval);
+    const tick = () => {
+      const elapsedTime = Date.now() - session.startTime;
+      const minutes = Math.floor(elapsedTime / 60000);
+      const seconds = Math.floor((elapsedTime % 60000) / 1000);
+      this.recordingTime = `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+      this.durationSeconds = Math.floor(elapsedTime / 1000);
+    };
+    tick();
+    this.recordingInterval = setInterval(tick, 1000);
+  }
+
+  _joinOrStartBackground() {
+    const registry = this._form && this._form._tangyAudioSessions;
+    const session = registry && registry[this.name];
+    if (!session) {
+      this.startRecording();
+      return;
+    }
+    // The section was shown again: show the running recording instead of starting another.
+    session.owner = this;
+    this._session = session;
+    this.isRecording = !session.finished;
+    if (session.finished) this._show({ 'recording-time': true });
+    else if (session.startTime) this._showBackground(session);
+  }
+
+  _showBackground(session) {
+    this._show({ 'background-indicator': true, 'recording-time': true });
+    this._startClock(session);
+  }
+
+  // A background recording stops when the form is submitted or closed.
+  _listenForFormEnd(session) {
+    const form = this._form;
+    if (!form) return;
+    const stop = () => this._stopSession(session);
+    form.addEventListener('tangy-form-complete', stop);
+    form.addEventListener('TANGY_FORM_DISCONNECTED', stop);
+    session.removeFormListeners = () => {
+      form.removeEventListener('tangy-form-complete', stop);
+      form.removeEventListener('TANGY_FORM_DISCONNECTED', stop);
+    };
   }
 
   playRecording() {
     if (this.isRecording || this.isPlaying) return;
     if (this.audioBlob) {
-      this.shadowRoot.querySelector("#playRecording").style.display = "none";
-      this.shadowRoot.querySelector("#pausePlayback").style.display = "inline-flex";
+      this._show({ pausePlayback: true, deleteRecording: true, 'recording-time': true, 'audio-motion-container': true });
 
       this.$.audioPlayback.play();
       this.isPlaying = true;
       this.$.audioPlayback.addEventListener('ended', () => {
         // Handle end of audio playback here
         this.isPlaying = false;
-        this.shadowRoot.querySelector("#playRecording").style.display = "inline-flex";
-        this.shadowRoot.querySelector("#pausePlayback").style.display = "none";
+        this._show({ playRecording: true, deleteRecording: true, 'recording-time': true, 'audio-motion-container': true });
       }, { once: true });
 
     } else {
@@ -478,8 +630,7 @@ export class TangyAudioRecording extends TangyInputBase {
     if (this.$.audioPlayback) {
       this.$.audioPlayback.pause();
       this.isPlaying = false;
-      this.shadowRoot.querySelector("#playRecording").style.display = "inline-flex";
-      this.shadowRoot.querySelector("#pausePlayback").style.display = "none";
+      this._show({ playRecording: true, deleteRecording: true, 'recording-time': true, 'audio-motion-container': true });
     }
   }
 
@@ -487,20 +638,18 @@ export class TangyAudioRecording extends TangyInputBase {
     if (this.isRecording) return;
     this.isPlaying = false;
     this.audioBlob = null;
+    this.audioChunks = [];
     this.recordingTime = "00:00";
     this.durationSeconds = 0;
- 
+
     this.$.audioPlayback.removeAttribute("src");
     this.value = "";
 
-    this.shadowRoot.querySelector("#startRecording").style.display = "inline-flex";
-    this.shadowRoot.querySelector("#stopRecording").style.display = "none";
-    this.shadowRoot.querySelector("#playRecording").style.display = "none";
-    this.shadowRoot.querySelector("#pausePlayback").style.display = "none";
-    this.shadowRoot.querySelector("#deleteRecording").style.display = "none";
-    this.shadowRoot.querySelector("#recording-time").style.display = "none";
-    this.shadowRoot.querySelector("#audio-motion-container").style.display = "none";
+    this._show({ startRecording: true });
   }
 }
+
+// Opus is sent in pieces every 5 s so a crash loses at most the last piece.
+TangyAudioRecording.TIMESLICE_MS = 5000;
 
 window.customElements.define(TangyAudioRecording.is, TangyAudioRecording);
