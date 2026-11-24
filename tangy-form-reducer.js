@@ -310,6 +310,22 @@ const tangyFormReducer = function (state = initialState, action) {
       })
       return calculateTargets(newState)
 
+    // One input saves its own props without its section being saved: a background recording does this
+    // while it records, even when its section is not on the page.
+    case 'INPUT_PROPS_SAVE':
+      return Object.assign({}, state, {
+        items: state.items.map((item) => {
+          if (item.id !== action.itemId) return item
+          const inputs = item.inputs || []
+          const found = inputs.some(input => input.name === action.input.name)
+          return Object.assign({}, item, {
+            inputs: found
+              ? inputs.map(input => input.name === action.input.name ? Object.assign({}, input, action.input) : input)
+              : [...inputs, action.input]
+          })
+        })
+      })
+
     case 'ITEM_SAVE':
       newState = Object.assign({}, state, {
         items: state.items.map((item) => {

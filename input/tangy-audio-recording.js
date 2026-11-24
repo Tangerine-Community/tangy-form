@@ -23,10 +23,11 @@ import { recordingTier, DEFAULT_MAX_SECONDS, BACKGROUND_MAX_SECONDS } from '../u
  * 30 or 60 min, rounded up, never past 60 min. The recording stops by itself at the limit.
  * Default 5 min; 60 min for background.
  *
- * `background`: records the whole form. It starts when the input first appears, keeps running
- * across sections, and stops when the form is submitted, when the form is closed, or at the limit.
- * A resumed form records the next part (`recordingPart` 2, 3, ...; events carry `part`), and the limit
- * counts every part (`recordedSeconds`). Both are saved with the answer.
+ * `background`: records the whole form. It starts when the form opens, even on a section that does
+ * not hold the input, keeps running across sections, and stops when the form is submitted, when the
+ * form is closed, or at the limit. A resumed form records the next part (`recordingPart` 2, 3, ...;
+ * events carry `part`), and the limit counts every part (`recordedSeconds`). Both, and an answer,
+ * are written into the response while it records, so a resume and the exports see them.
  */
 export class TangyAudioRecording extends TangyInputBase {
   static get template() {
@@ -454,6 +455,11 @@ export class TangyAudioRecording extends TangyInputBase {
     if (background) {
       session.part = (Number(this.recordingPart) || 0) + 1;
       this.recordingPart = session.part;
+      session.itemId = this._itemId || (this.closest('tangy-form-item') || {}).id;
+      // An answer from the start: the response is saved complete before the last part stops, and
+      // exports link a file only for an answered input. The finished part replaces it.
+      if (!this.value) this.value = URL.createObjectURL(new Blob([], { type: 'audio/webm' }));
+      this._saveToForm(session);
     }
 
     const recorder = new MediaRecorder(stream, {
@@ -466,7 +472,10 @@ export class TangyAudioRecording extends TangyInputBase {
     recorder.ondataavailable = (e) => {
       if (!e.data || e.data.size === 0) return;
       session.chunks.push(e.data);
-      if (background) session.owner.recordedSeconds = previousSeconds + (Date.now() - session.startTime) / 1000;
+      if (background) {
+        session.owner.recordedSeconds = previousSeconds + (Date.now() - session.startTime) / 1000;
+        session.owner._saveToForm(session);
+      }
       session.owner._emit("TANGY_MEDIA_CHUNK", { index: session.index++, data: e.data, ...(background ? { part: session.part } : {}) });
     };
     recorder.onstop = () => {
@@ -536,6 +545,7 @@ export class TangyAudioRecording extends TangyInputBase {
     this.audioBlob = blob;
     this.value = URL.createObjectURL(blob);
     this._emit("TANGY_MEDIA_UPDATE", session.part ? { part: session.part } : {});
+    if (session.part) this._saveToForm(session);
     if (this.background) {
       this._show({ 'recording-time': true });
       return;
@@ -575,9 +585,53 @@ export class TangyAudioRecording extends TangyInputBase {
     this.recordingInterval = setInterval(tick, 1000);
   }
 
+  // Writes this input's props into the form response (its section may not be on the page), so a
+  // resume reads the right part and seconds. The form saves on every change.
+  _saveToForm(session) {
+    const form = this._form;
+    if (!form || !form.store || !session.itemId) return;
+    form.store.dispatch({ type: 'INPUT_PROPS_SAVE', itemId: session.itemId, input: this.getProps() });
+  }
+
+  // On form open: starts each background input whose section is not on the page, through a hidden
+  // copy that reads its saved part and seconds. The section's own input joins it when shown.
+  static startForForm(form) {
+    if (!form.isConnected || !form.store) return;
+    const state = form.store.getState();
+    if (!state || state.complete) return;
+    const registry = form._tangyAudioSessions || {};
+    let host = null;
+    form.querySelectorAll('tangy-form-item').forEach(item => {
+      const holder = document.createElement('template');
+      holder.innerHTML = item.template || '';
+      holder.content.querySelectorAll('tangy-audio-recording[background]').forEach(source => {
+        const name = source.getAttribute('name');
+        if (!name || registry[name]) return;
+        const savedItem = state.items.find(i => i.id === item.id);
+        const saved = ((savedItem && savedItem.inputs) || []).find(i => i.name === name);
+        if (!host) {
+          host = form.querySelector(':scope > .tangy-background-inputs') || document.createElement('div');
+          host.className = 'tangy-background-inputs';
+          host.hidden = true;
+          form.appendChild(host);
+        }
+        const input = document.createElement('tangy-audio-recording');
+        [...source.attributes].forEach(attr => input.setAttribute(attr.name, attr.value));
+        if (saved) {
+          const { tagName, ...props } = saved;
+          input.setProps(props);
+        }
+        input._itemId = item.id;
+        host.appendChild(input);
+      });
+    });
+  }
+
   _joinOrStartBackground() {
     const registry = this._form && this._form._tangyAudioSessions;
     const session = registry && registry[this.name];
+    const state = this._form && this._form.store && this._form.store.getState();
+    if (!session && state && state.complete) return;
     if (!session) {
       this.startRecording();
       return;
@@ -654,3 +708,4 @@ export class TangyAudioRecording extends TangyInputBase {
 TangyAudioRecording.TIMESLICE_MS = 5000;
 
 window.customElements.define(TangyAudioRecording.is, TangyAudioRecording);
+document.addEventListener('TANGY_FORM_OPENED', (event) => TangyAudioRecording.startForForm(event.target), true);

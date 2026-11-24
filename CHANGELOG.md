@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+`tangy-audio-recording`: fix: a resumed background recording records the next part (before, every resume recorded part 2 again over the last one), starts even when the form opens on a section without the input, and its part, seconds and answer are in the saved response while it records (before, the answer was empty after submit, so exports had no link). A completed response does not start the microphone. New store action `INPUT_PROPS_SAVE`; tangy-form sends `TANGY_FORM_OPENED`.
+
 `tangy-audio-recording`: fix: audio is saved while it records. The recorder hands over a piece every 5 s as a bubbling `TANGY_MEDIA_CHUNK` event (`{value, index, data}`), and the whole recording goes out as a bubbling `TANGY_MEDIA_UPDATE`, even after the input has left the page. Before, all audio stayed in memory until Stop, leaving the screen while recording threw it away, and the WAV conversion after Stop could fail silently. Recordings are now Opus `audio/webm` only (functional change: no more WAV).
 
 `tangy-audio-recording`: new `max-duration` (seconds): 5, 15, 30 or 60 min, rounded up, never past 60. The length picks the bitrate (64, 32, 24 or 16 kbps; `util/recording-tiers.js`) and the recording stops by itself at it. Default 5 min (functional change: there was no limit).

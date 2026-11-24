@@ -42,6 +42,28 @@ registerFixture('BackgroundAudioFixture', `
 </tangy-form>
 `);
 
+registerFixture('BackgroundLaterFixture', `
+<tangy-form id="bg-later-form" title="Background audio in a later section">
+  <tangy-form-item id="item1" title="1">
+    <tangy-input name="t1"></tangy-input>
+  </tangy-form-item>
+  <tangy-form-item id="item2" title="2">
+    <tangy-audio-recording name="bg1" background></tangy-audio-recording>
+  </tangy-form-item>
+</tangy-form>
+`);
+
+// A saved, unfinished response whose background recording (in item2) already has parts.
+function resumeLater(form, saved, complete = false) {
+  const items = [...form.querySelectorAll('tangy-form-item')].map(item => item.getProps());
+  items[1].inputs = [{ name: 'bg1', tagName: 'TANGY-AUDIO-RECORDING', ...saved }];
+  form.response = { _id: 'resp-1', collection: 'TangyFormResponse', form: { ...form.getProps(), complete }, items, complete };
+}
+
+function savedInput(form, itemIndex, name) {
+  return (form.response.items[itemIndex].inputs || []).find(input => input.name === name);
+}
+
 const DEFAULTS = {
   TIMESLICE_MS: TangyAudioRecording.TIMESLICE_MS,
 };
@@ -310,6 +332,50 @@ suite('tangy-audio-recording', () => {
       await new Promise((resolve) => setTimeout(resolve, 400));
       assert.equal(recorderOptions.length, 0);
       assert.equal(input.recordingPart, 4);
+    });
+
+    test('the part, the seconds and an answer are written into the response while it records', async () => {
+      // Without this a resume read part 1 again and recorded "part 2" over the last one.
+      const form = openForm('BackgroundAudioFixture');
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      await waitFor(() => chunks.length >= 2);
+      const saved = savedInput(form, 0, 'bg1');
+      assert.isOk(saved, 'bg1 is in the response');
+      assert.strictEqual(saved.recordingPart, 1);
+      assert.isAbove(saved.recordedSeconds, 0);
+      assert.isOk(saved.value, 'answered, so exports link the file');
+    });
+
+    test('a form opened on another section still records the background input', async () => {
+      const form = openForm('BackgroundLaterFixture');
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      await waitFor(() => chunks.length >= 1);
+      assert.equal(chunks[0].detail.part, 1);
+      assert.equal(chunks[0].detail.value.name, 'bg1');
+      assert.strictEqual(savedInput(form, 1, 'bg1').recordingPart, 1);
+    });
+
+    test('a resumed form records the next part even when that section is not open, and its file holds that part', async () => {
+      const form = fixture('BackgroundLaterFixture');
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+      resumeLater(form, { recordingPart: 2, recordedSeconds: 10 });
+      await waitFor(() => chunks.length >= 2);
+      assert.equal(chunks[0].detail.part, 3);
+      assert.strictEqual(savedInput(form, 1, 'bg1').recordingPart, 3);
+      form.dispatchEvent(new CustomEvent('tangy-form-complete'));
+      await waitFor(() => updates.length === 1);
+      assert.equal(updates[0].detail.part, 3);
+      const blob = await (await fetch(updates[0].detail.value.value)).blob();
+      const bytes = chunks.reduce((sum, chunk) => sum + chunk.detail.data.size, 0);
+      assert.equal(blob.size, bytes, 'the file is this part, not an earlier one');
+    });
+
+    test('a completed response does not start the microphone', async () => {
+      const form = fixture('BackgroundLaterFixture');
+      resumeLater(form, { recordingPart: 1, recordedSeconds: 10 }, true);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      assert.equal(recorderOptions.length, 0);
     });
   });
 });
