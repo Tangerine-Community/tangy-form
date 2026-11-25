@@ -242,6 +242,8 @@ export class TangyAudioRecording extends TangyInputBase {
 
   connectedCallback() {
     super.connectedCallback();
+    this._onLangReady = this._onLangReady || (() => this._setLabels())
+    document.body.addEventListener('lang-ready', this._onLangReady)
     this.shadowRoot.querySelector("#qnum-number").innerHTML = this.hasAttribute(
       "question-number"
     )
@@ -258,6 +260,7 @@ export class TangyAudioRecording extends TangyInputBase {
   }
 
   disconnectedCallback() {
+    document.body.removeEventListener('lang-ready', this._onLangReady)
     clearInterval(this.recordingInterval);
     // A background recording belongs to the form and keeps running; a normal one stops,
     // and its recording still reaches the form (see _emit).
@@ -273,9 +276,8 @@ export class TangyAudioRecording extends TangyInputBase {
     }
     super.disconnectedCallback();
   }
-
-  ready() {
-    super.ready()
+  // Button labels; t-select fires 'lang-ready' on <body> after a language switch.
+  _setLabels() {
     this.t = {
       record: t("record"),
       stop: t("stop"),
@@ -283,6 +285,11 @@ export class TangyAudioRecording extends TangyInputBase {
       delete: t("delete"),
       recording: t("Recording")
     };
+  }
+
+  ready() {
+    super.ready()
+    this._setLabels()
 
     this.shadowRoot.querySelector("#hintText").innerHTML = this.hintText;
     this.shadowRoot.querySelector("#label").innerHTML = this.label;

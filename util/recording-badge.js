@@ -38,6 +38,11 @@ html[dir=rtl] .tangy-recording-badge { left: auto; right: 12px; }
 @media (prefers-reduced-motion: reduce) { .tangy-recording-badge .dot { animation: none; } }
 `
 
+// t-select fires 'lang-ready' on <body> after a language switch.
+function relabel() {
+  if (badge) badge.querySelector('.label').textContent = t('Recording')
+}
+
 const pad = (n) => String(Math.floor(n)).padStart(2, '0')
 
 function tick() {
@@ -61,7 +66,8 @@ export function showRecordingBadge(session) {
     badge.setAttribute('role', 'status')
     badge.setAttribute('aria-live', 'polite')
     badge.innerHTML = `<span class="dot"></span><span class="label"></span><span class="time" aria-hidden="true"></span>`
-    badge.querySelector('.label').textContent = t('Recording')
+    relabel()
+    document.body.addEventListener('lang-ready', relabel)
     document.body.appendChild(badge)
     document.documentElement.classList.add('tangy-recording-active')
     clock = setInterval(tick, 1000)
@@ -73,6 +79,7 @@ export function hideRecordingBadge(session) {
   live.delete(session)
   if (live.size || !badge) return
   clearInterval(clock)
+  document.body.removeEventListener('lang-ready', relabel)
   badge.remove()
   badge = null
   document.documentElement.classList.remove('tangy-recording-active')

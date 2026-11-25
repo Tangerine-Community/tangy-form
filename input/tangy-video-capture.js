@@ -367,6 +367,8 @@ export class TangyVideoCapture extends TangyInputBase {
 
     connectedCallback() {
         super.connectedCallback()
+        this._onLangReady = this._onLangReady || (() => this._setLabels())
+        document.body.addEventListener('lang-ready', this._onLangReady)
         this._form = this.closest('tangy-form')
         this.shadowRoot.querySelector('#qnum-number').innerHTML = this.hasAttribute('question-number')
             ? `<label>${this.getAttribute('question-number')}</label>`
@@ -374,11 +376,11 @@ export class TangyVideoCapture extends TangyInputBase {
     }
 
     disconnectedCallback() {
+        document.body.removeEventListener('lang-ready', this._onLangReady)
         this.stopMediaTracks(this.currentStream)
     }
-
-    async ready() {
-        super.ready();
+    // Button labels; t-select fires 'lang-ready' on <body> after a language switch.
+    _setLabels() {
         this.t = {
             record: t('Record'),
             play: t('Play'),
@@ -388,6 +390,11 @@ export class TangyVideoCapture extends TangyInputBase {
             clear: t('clear'),
             saving: t('Saving...')
         }
+    }
+
+    async ready() {
+        super.ready();
+        this._setLabels()
         this.shadowRoot.querySelector('#label').innerHTML = this.label
         this.errorMsgElement = this.shadowRoot.querySelector('span#errorMsg');
         this.recordedVideo = this.shadowRoot.querySelector('video#recorded');
