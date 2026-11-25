@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+`tangy-audio-recording`: a background recording shows one "Recording" badge with a blinking red dot and the elapsed time on every section, top-left just below the app header (top-right when `<html dir="rtl">`), until it stops. Hosts set the header height with `--tangy-recording-badge-top` (default 64px). A normal Record button does not show it. `tangy-timed` and `tangy-untimed-grid` pin their button bar below the badge while it shows, so it never covers grid buttons.
+
 `tangy-photo-capture`: new `photo-size`: `small` (640 px longest side, JPEG 0.7), `medium` (1280 px, 0.8), `high` (1920 px, 0.85). A question with no size gets `small` (functional change: before, it got 256 px). `max-size-in-kb` is really the longest side in pixels; a form that sets it and no `photo-size` keeps exactly that size.
 
 `tangy-audio-recording`: fix: a resumed background recording records the next part (before, every resume recorded part 2 again over the last one), starts even when the form opens on a section without the input, and its part, seconds and answer are in the saved response while it records (before, the answer was empty after submit, so exports had no link). A completed response does not start the microphone. New store action `INPUT_PROPS_SAVE`; tangy-form sends `TANGY_FORM_OPENED`. The empty answer set while a part records is no longer loaded by the playback element (before, the console showed `net::ERR_REQUEST_RANGE_NOT_SATISFIABLE`).

@@ -9,6 +9,7 @@ import '@polymer/iron-icon/iron-icon.js';
 import './tangy-toggle-button.js';
 import '../style/tangy-common-styles.js'
 import { TangyInputBase } from '../tangy-input-base.js'
+import { recordingBadgeClearance } from '../util/recording-badge.js'
 
 /**
  * `tangy-timed`
@@ -406,8 +407,12 @@ class TangyTimed extends TangyInputBase {
     setInterval(_ => {
       const box = this.getBoundingClientRect()
       const bar = this.shadowRoot.querySelector('#bar')
-      if (box.y < 0 && box.y + box.height > 0) {
+      // While a background recording shows its badge, the badge's bottom is the top edge to pin to,
+      // so the grid's buttons are never under it.
+      const top = recordingBadgeClearance()
+      if (box.y < top && box.y + box.height > top) {
         bar.style.position = 'fixed'
+        bar.style.top = top + 'px'
         // The stylesheet's right: 30px answers to #container while absolute, but to the VIEWPORT
         // once fixed, which threw the bar out to the window edge, clear of the grid it belongs to.
         // Re-express the same 30px inset as a viewport offset so the bar keeps a 30px gap from its
@@ -416,6 +421,7 @@ class TangyTimed extends TangyInputBase {
       } else {
         bar.style.position = 'absolute'
         bar.style.right = ''
+        bar.style.top = ''
       }
       if (this.offsetWidth > 645) {
         this.shadowRoot.querySelector('#info').style.paddingTop = '70px'

@@ -9,6 +9,7 @@ import '@polymer/iron-icon/iron-icon.js';
 import './tangy-toggle-button.js';
 import '../style/tangy-common-styles.js'
 import { TangyInputBase } from '../tangy-input-base.js'
+import { recordingBadgeClearance } from '../util/recording-badge.js'
 
 /**
  * `tangy-untimed-grid`
@@ -339,8 +340,12 @@ class TangyUntimedGrid extends TangyInputBase {
     setInterval(_ => {
       const box = this.getBoundingClientRect()
       const bar = this.shadowRoot.querySelector('#bar')
-      if (box.y < 0 && box.y + box.height > 0) {
+      // While a background recording shows its badge, the badge's bottom is the top edge to pin to,
+      // so the grid's buttons are never under it. Same as tangy-timed.
+      const top = recordingBadgeClearance()
+      if (box.y < top && box.y + box.height > top) {
         bar.style.position = 'fixed'
+        bar.style.top = top + 'px'
         // No top offset: the stylesheet's top: 0px governs in both states, so the fixed bar rides
         // at the very top of the viewport, over the app header. That is what tangy-timed has always
         // done, and the two grids have to sit in the same place.
@@ -352,6 +357,7 @@ class TangyUntimedGrid extends TangyInputBase {
       } else {
         bar.style.position = 'absolute'
         bar.style.right = ''
+        bar.style.top = ''
       }
       // Reserve exactly the bar's own height plus a small gap, rather than tangy-timed's fixed
       // 70px/150px-by-width guess. Measuring covers wrapping at any width for free, and keeps the

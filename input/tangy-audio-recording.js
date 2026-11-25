@@ -10,6 +10,7 @@ import "@polymer/paper-button/paper-button.js";
 import { TangyInputBase } from "../tangy-input-base.js";
 import AudioMotionAnalyzer from 'audiomotion-analyzer';
 import { recordingTier, DEFAULT_MAX_SECONDS, BACKGROUND_MAX_SECONDS } from '../util/recording-tiers.js';
+import { showRecordingBadge, hideRecordingBadge } from '../util/recording-badge.js';
 
 /**
  * Records Opus audio (audio/webm) with the browser's MediaRecorder.
@@ -498,6 +499,7 @@ export class TangyAudioRecording extends TangyInputBase {
       clearTimeout(session.maxTimer);
       stream.getTracks().forEach(track => track.stop());
       session.finished = true;
+      if (background) hideRecordingBadge(session);
       if (session.removeFormListeners) session.removeFormListeners();
       session.owner._finishRecording(session);
     };
@@ -511,6 +513,7 @@ export class TangyAudioRecording extends TangyInputBase {
 
     if (background) {
       this._listenForFormEnd(session);
+      showRecordingBadge(session);
       this._showBackground(session);
       return;
     }
