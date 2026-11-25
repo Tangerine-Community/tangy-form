@@ -46,3 +46,49 @@ import '../input/tangy-photo-capture.js'
         })
 
       })
+
+suite('tangy-photo-capture photo size presets', () => {
+  installFixtureTeardown();
+  const settings = (...a) => customElements.get('tangy-photo-capture').photoSettings(...a)
+
+  test('presets are small 640/0.7, medium 1280/0.8, high 1920/0.85', () => {
+    assert.deepEqual(settings('small'), { maxSide: 640, quality: 0.7 })
+    assert.deepEqual(settings('medium'), { maxSide: 1280, quality: 0.8 })
+    assert.deepEqual(settings('high'), { maxSide: 1920, quality: 0.85 })
+  })
+
+  test('a question with no size gets the smallest preset', () => {
+    assert.deepEqual(settings(undefined, undefined, undefined), { maxSide: 640, quality: 0.7 })
+  })
+
+  test('legacy max-size-in-kb is the longest side in pixels, quality from compression', () => {
+    assert.deepEqual(settings(undefined, 512, '0.6'), { maxSide: 512, quality: 0.6 })
+  })
+
+  test('an unknown preset falls back to the legacy value', () => {
+    assert.deepEqual(settings('bogus', 512, '0.8'), { maxSide: 512, quality: 0.8 })
+  })
+
+  test('the preset wins over a legacy max-size-in-kb', () => {
+    assert.deepEqual(settings('high', 512, '0.6'), { maxSide: 1920, quality: 0.85 })
+  })
+
+  test('an element with no size attribute does not invent max-size-in-kb', () => {
+    const element = fixture('TangyPhotoCaptureFixture')
+    assert.isFalse(element.hasAttribute('max-size-in-kb'))
+    assert.deepEqual(element.photoSettings(), { maxSide: 640, quality: 0.7 })
+  })
+
+  test('photo-size="high" reduces a 4000x3000 photo to longest side 1920', async () => {
+    const element = fixture('TangyPhotoCaptureFixture')
+    element.setAttribute('photo-size', 'high')
+    const canvas = document.createElement('canvas')
+    canvas.width = 4000; canvas.height = 3000
+    canvas.getContext('2d').fillRect(0, 0, 10, 10)
+    const big = await new Promise(r => canvas.toBlob(r, 'image/jpeg'))
+    const out = await element.reducePhoto(big)
+    assert.equal(out.type, 'image/jpeg')
+    const bmp = await createImageBitmap(out)
+    assert.equal(Math.max(bmp.width, bmp.height), 1920)
+  })
+})

@@ -5,6 +5,7 @@ import '../style/tangy-element-styles.js'
 import '@polymer/iron-icon/iron-icon.js'
 import '@polymer/paper-button/paper-button.js'
 import { TangyInputBase } from '../tangy-input-base.js'
+import '../util/html-element-props.js'
 
 import ImageBlobReduce from 'image-blob-reduce'
 
@@ -95,15 +96,53 @@ export class TangyPhotoCapture extends TangyInputBase {
     return 'tangy-photo-capture'
   }
 
+  // Longest side in px and JPEG quality for each photo-size choice.
+  static get PHOTO_PRESETS() {
+    return {
+      small: { maxSide: 640, quality: 0.7 },
+      medium: { maxSide: 1280, quality: 0.8 },
+      high: { maxSide: 1920, quality: 0.85 }
+    }
+  }
+
+  static photoSettings(photoSize, maxSizeInKb, compression) {
+    const preset = TangyPhotoCapture.PHOTO_PRESETS[photoSize]
+    if (preset) return { ...preset }
+    if (maxSizeInKb) return { maxSide: Number(maxSizeInKb), quality: parseFloat(compression) || 0.8 }
+    return { ...TangyPhotoCapture.PHOTO_PRESETS.small }
+  }
+
+  photoSettings() {
+    return TangyPhotoCapture.photoSettings(this.photoSize, this.maxSizeInKb, this.compression)
+  }
+
+  async reducePhoto(blob) {
+    const { maxSide, quality } = this.photoSettings()
+    const ImageReducer = new ImageBlobReduce()
+    ImageReducer._create_blob = function (env) {
+      return this.pica.toBlob(env.out_canvas, 'image/jpeg', quality)
+        .then(function (out) {
+          env.out_blob = out;
+          return env;
+        });
+    };
+    return ImageReducer.toBlob(blob, { max: maxSide })
+  }
+
   static get properties() {
     return {
       name: {
         type: String,
         value: ''
       },
+      // Misnamed: this is the photo's longest side in PIXELS, not kilobytes (image-blob-reduce `max`).
+      // Kept for forms made before photo-size. No default: a question with no size gets the small preset.
       maxSizeInKb: {
         type: Number,
-        value: 256,
+        reflectToAttribute: true
+      },
+      photoSize: {
+        type: String,
         reflectToAttribute: true
       },
       compression: {
@@ -311,17 +350,7 @@ export class TangyPhotoCapture extends TangyInputBase {
     // this.$.photoCaptureImage.src = placeholder
     this.$.photoCaptureImage.onload = () => { URL.revokeObjectURL(this.src); }
 
-    const ImageReducer = new ImageBlobReduce()
-    const compression = parseFloat(this.compression)
-    // Forces the output to be a JPG of .8 quality
-    ImageReducer._create_blob = function (env) {
-      return this.pica.toBlob(env.out_canvas, 'image/jpeg', compression)
-        .then(function (blob) {
-          env.out_blob = blob;
-          return env;
-        });
-    };
-    this.blob = await ImageReducer.toBlob(this.blob, {max: this.maxSizeInKb})
+    this.blob = await this.reducePhoto(this.blob)
     this.$.photoCaptureImage.src = URL.createObjectURL(this.blob);
     this.$.photoCaptureImage.onload = () => { URL.revokeObjectURL(this.src); }
     this.shadowRoot.querySelector('video').style.display = 'none'
@@ -369,6 +398,7 @@ export class TangyPhotoCapture extends TangyInputBase {
   }
 
   stopMediaTracks(stream) {
+    if (!stream) return
     stream.getTracks().forEach(track => {
       // stream.removeTrack(track)
       track.stop();
