@@ -208,6 +208,21 @@ suite('tangy-photo-capture when the camera cannot take a still photo', () => {
     assert.notEqual(errorShown(element), '')
   })
 
+  test('when saving the photo fails no half-saved value is kept and Capture comes back on', async () => {
+    const element = await withCamera()
+    element.imageCapture = undefined
+    element.addEventListener('TANGY_MEDIA_UPDATE', (event) => event.preventDefault())
+    element.blob = null
+    const realAccept = element.acceptPhoto.bind(element)
+    element.acceptPhoto = async () => { element.value = 'blob:half-saved'; throw new Error('save failed') }
+    await element.capturePhoto()
+    element.acceptPhoto = realAccept
+    assert.isNotOk(element.value)
+    assert.isFalse(button(element, '#capture-button').hasAttribute('disabled'))
+    assert.isTrue(button(element, '#clear-button').hasAttribute('disabled'))
+    assert.notEqual(errorShown(element), '')
+  })
+
   test('a camera that cannot open says so and leaves no unhandled error', async () => {
     navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('denied', 'NotAllowedError'))
     const element = fixture('TangyPhotoCaptureFixture')

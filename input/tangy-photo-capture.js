@@ -375,6 +375,10 @@ export class TangyPhotoCapture extends TangyInputBase {
       await this._capture()
     } catch (e) {
       console.warn(e)
+      // acceptPhoto sets value before it can fail; never keep a half-saved photo.
+      this.value = ''
+      this.blob = null
+      this.disableButtons(["#clear-button"])
       this.$.photoCaptureImage.classList.remove('saving', 'saved')
       this.$.photoCaptureImage.removeAttribute('src')
       this.shadowRoot.querySelector('#photoCaptureImage').style.display = 'none'
