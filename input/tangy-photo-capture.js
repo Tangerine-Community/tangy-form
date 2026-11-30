@@ -84,6 +84,7 @@ export class TangyPhotoCapture extends TangyInputBase {
           <paper-button id="clear-button" on-click="clearPhoto" disabled><iron-icon icon="delete"></iron-icon> [[t.clear]] </paper-button>
         </div>
         <label class="hint-text"></label>
+        <div id="capture-error"></div>
         <div id="error-text"></div>
         <div id="warn-text"></div>
         <div id="discrepancy-text"></div>
@@ -269,30 +270,7 @@ export class TangyPhotoCapture extends TangyInputBase {
     super.ready();
     this._setLabels()
     this.shadowRoot.querySelector('#label').innerHTML = this.label
-    // Start streaming video
-    const constraints = this.getConstraints()
-    navigator.mediaDevices.getUserMedia(constraints)
-    .then(mediaStream => {
-      this.currentStream = mediaStream
-      this.shadowRoot.querySelector('video').srcObject = mediaStream;
-      const track = mediaStream.getVideoTracks()[0];
-      this.imageCapture = new ImageCapture(track);
-    }).catch(error => {
-          if (error.constraint && error.constraint === 'facingMode') {
-            // Workaround for testing on Chrome, not on Android device
-            navigator.mediaDevices.getUserMedia({video: true})
-                .then(mediaStream => {
-                  this.currentStream = mediaStream
-                  this.shadowRoot.querySelector('video').srcObject = mediaStream;
-                  const track = mediaStream.getVideoTracks()[0];
-                  this.imageCapture = new ImageCapture(track);
-                });
-          } else {
-            console.log("error: " + error)
-          }
-        }
-      )
-
+    this._openCamera()
     if (this.value) {
       this.shadowRoot.querySelector('video').style.display = 'none'
       this.shadowRoot.querySelector('#photoCaptureImage').style.display = 'block'
@@ -340,13 +318,76 @@ export class TangyPhotoCapture extends TangyInputBase {
     )
   }
   
+  // Opens the camera for the preview. With no back camera (a laptop), any camera will do.
+  _openCamera() {
+    const getStream = (constraints) => navigator.mediaDevices.getUserMedia(constraints)
+    return getStream(this.getConstraints())
+      .catch(error => {
+        if (error && error.constraint === 'facingMode') return getStream({video: true})
+        throw error
+      })
+      .then(mediaStream => {
+        this.currentStream = mediaStream
+        this.shadowRoot.querySelector('video').srcObject = mediaStream
+        this.imageCapture = undefined
+        if ('ImageCapture' in window) {
+          try { this.imageCapture = new ImageCapture(mediaStream.getVideoTracks()[0]) } catch (e) { console.warn(e) }
+        }
+        this._showCaptureError('')
+      })
+      .catch(error => {
+        console.warn(error)
+        this._showCaptureError(t('Camera not available'))
+        this.disableButtons(["#capture-button"])
+      })
+  }
+
+  _showCaptureError(message) {
+    this.shadowRoot.querySelector('#capture-error').textContent = message
+  }
+
+  // A full still photo where the camera can take one; otherwise (some laptop webcams reject
+  // takePhoto, and Firefox/Safari have no ImageCapture) the current frame of the preview.
+  async _grabPhoto() {
+    if (this.imageCapture) {
+      try {
+        const { imageWidth, imageHeight } = await this.imageCapture.getPhotoCapabilities()
+        return await this.imageCapture.takePhoto({ imageWidth: imageWidth.max, imageHeight: imageHeight.max })
+      } catch (e) {
+        console.warn('takePhoto failed, using a frame of the preview', e)
+      }
+    }
+    const video = this.shadowRoot.querySelector('video')
+    if (!video.videoWidth) throw new Error('The camera has no picture yet.')
+    const canvas = document.createElement('canvas')
+    canvas.width = video.videoWidth
+    canvas.height = video.videoHeight
+    canvas.getContext('2d').drawImage(video, 0, 0)
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.92))
+    if (!blob) throw new Error('The preview frame could not be saved.')
+    return blob
+  }
+
   async capturePhoto() {
     this.disableButtons(["#capture-button"])
-    const { imageWidth, imageHeight } = await this.imageCapture.getPhotoCapabilities();
-    this.blob = await this.imageCapture.takePhoto({
-      imageWidth: imageWidth.max,
-      imageHeight: imageHeight.max
-    })
+    this._showCaptureError('')
+    try {
+      await this._capture()
+    } catch (e) {
+      console.warn(e)
+      this.$.photoCaptureImage.classList.remove('saving', 'saved')
+      this.$.photoCaptureImage.removeAttribute('src')
+      this.shadowRoot.querySelector('#photoCaptureImage').style.display = 'none'
+      this.shadowRoot.querySelector('#centeredText').style.display = 'none'
+      this.shadowRoot.querySelector('video').style.display = 'block'
+      this._showCaptureError(t('Could not take the photo. Please try again.'))
+    } finally {
+      if (!this.value) this.enableButtons(["#capture-button"])
+    }
+  }
+
+  async _capture() {
+    this.blob = await this._grabPhoto()
     this.shadowRoot.querySelector('video').style.display = 'none'
     // this.shadowRoot.querySelector('#placeholder').style.display = 'block'
     this.shadowRoot.querySelector('#photoCaptureImage').style.display = 'block'
@@ -418,15 +459,8 @@ export class TangyPhotoCapture extends TangyInputBase {
     } else {
       this.front = true
     }
-    const constraints = this.getConstraints()
     this.stopMediaTracks(this.currentStream)
-    navigator.mediaDevices.getUserMedia(constraints)
-        .then(mediaStream => {
-          this.currentStream = mediaStream
-          this.shadowRoot.querySelector('video').srcObject = mediaStream;
-          const track = mediaStream.getVideoTracks()[0];
-          this.imageCapture = new ImageCapture(track);
-        })
+    return this._openCamera()
   }
 
   onDiscrepancyChange(value) {

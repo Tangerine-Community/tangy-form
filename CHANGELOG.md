@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+`tangy-photo-capture`: fix: Capture no longer stays switched off when the camera cannot take a still photo. Some laptop webcams reject ImageCapture.takePhoto ("setPhotoOptions failed") and Firefox and Safari have no ImageCapture; the photo is then a frame of the preview, still shrunk to the photo size. Any other failure shows "Could not take the photo. Please try again." and switches Capture back on, and a camera that cannot open shows "Camera not available" instead of failing silently. New translation keys: "Could not take the photo. Please try again.", "Camera not available".
+
 `tangy-audio-recording`: fix: a response saved while it recorded no longer reopens stuck on Stop. The restored `isRecording: true` with nothing recording counts as stopped, so Record (or Play and Clear when there is a recording) shows, and Next and Back no longer say "Stop the recording before continuing".
 
 All inputs (`setProps`): security: restoring saved props sets only properties the element declares, and never a logic property (`on…`, `…Logic`, `…If`) or a `_` key. A response could set `onChange` on `tangy-acasi` / `tangy-eftouch`, which reflects to the evaluated `on-change` attribute. Answers and state (value, hidden, disabled, required, grid mode, recording part) restore as before.

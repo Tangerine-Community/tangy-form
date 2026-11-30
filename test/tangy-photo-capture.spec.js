@@ -92,3 +92,144 @@ suite('tangy-photo-capture photo size presets', () => {
     assert.equal(Math.max(bmp.width, bmp.height), 1920)
   })
 })
+
+// Some laptop webcams reject ImageCapture.takePhoto ("setPhotoOptions failed"), and Firefox and Safari
+// have no ImageCapture at all. Capture must then use a frame of the preview, and a failure must never
+// leave the Capture button switched off.
+suite('tangy-photo-capture when the camera cannot take a still photo', () => {
+  installFixtureTeardown();
+  const realGetUserMedia = navigator.mediaDevices.getUserMedia
+  let rejections = []
+  const onRejection = (event) => rejections.push(event.reason)
+  setup(() => {
+    rejections = []
+    window.addEventListener('unhandledrejection', onRejection)
+  })
+  teardown(() => {
+    navigator.mediaDevices.getUserMedia = realGetUserMedia
+    window.removeEventListener('unhandledrejection', onRejection)
+  })
+
+  const until = async (check, ms = 3000) => {
+    const end = Date.now() + ms
+    while (!check()) {
+      if (Date.now() > end) throw new Error('timed out waiting')
+      await new Promise(r => setTimeout(r, 20))
+    }
+  }
+  // A real moving 1280x720 stream, so the preview has frames to draw from.
+  const cameraStream = () => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1280; canvas.height = 720
+    const ctx = canvas.getContext('2d')
+    const paint = () => { ctx.fillStyle = `hsl(${Date.now() % 360},50%,50%)`; ctx.fillRect(0, 0, 1280, 720) }
+    paint(); setInterval(paint, 30)
+    return canvas.captureStream(30)
+  }
+  const withCamera = async () => {
+    navigator.mediaDevices.getUserMedia = () => Promise.resolve(cameraStream())
+    const element = fixture('TangyPhotoCaptureFixture')
+    await until(() => element.shadowRoot.querySelector('video').videoWidth > 0)
+    return element
+  }
+  const stillPhoto = () => new Promise(r => {
+    const c = document.createElement('canvas'); c.width = 2000; c.height = 1000
+    c.getContext('2d').fillRect(0, 0, 10, 10); c.toBlob(r, 'image/jpeg')
+  })
+  const button = (element, id) => element.shadowRoot.querySelector(id)
+  const errorShown = (element) => element.shadowRoot.querySelector('#capture-error').textContent.trim()
+  const longestSide = async (element) => {
+    const bmp = await createImageBitmap(await fetch(element.value).then(r => r.blob()))
+    return Math.max(bmp.width, bmp.height)
+  }
+
+  test('a camera that takes a still photo still uses it', async () => {
+    const element = await withCamera()
+    let tookPhoto = false
+    element.imageCapture = {
+      getPhotoCapabilities: async () => ({ imageWidth: { max: 2000 }, imageHeight: { max: 1000 } }),
+      takePhoto: async () => { tookPhoto = true; return stillPhoto() }
+    }
+    await element.capturePhoto()
+    assert.isTrue(tookPhoto)
+    assert.isOk(element.value)
+    assert.isTrue(button(element, '#capture-button').hasAttribute('disabled'))
+    assert.isFalse(button(element, '#clear-button').hasAttribute('disabled'))
+    assert.equal(errorShown(element), '')
+  })
+
+  test('when takePhoto fails the photo is a 640 px frame of the preview', async () => {
+    const element = await withCamera()
+    element.imageCapture = {
+      getPhotoCapabilities: async () => ({ imageWidth: { max: 1280 }, imageHeight: { max: 720 } }),
+      takePhoto: async () => { throw new DOMException('setPhotoOptions failed', 'UnknownError') }
+    }
+    await element.capturePhoto()
+    assert.isOk(element.value)
+    assert.equal(await longestSide(element), 640)
+    assert.isFalse(button(element, '#clear-button').hasAttribute('disabled'))
+  })
+
+  test('when the photo capabilities cannot be read the photo is a frame of the preview', async () => {
+    const element = await withCamera()
+    element.imageCapture = {
+      getPhotoCapabilities: async () => { throw new DOMException('no capabilities', 'UnknownError') },
+      takePhoto: async () => stillPhoto()
+    }
+    await element.capturePhoto()
+    assert.isOk(element.value)
+  })
+
+  test('without ImageCapture (Firefox, Safari) the photo is a frame of the preview', async () => {
+    const element = await withCamera()
+    element.imageCapture = undefined
+    await element.capturePhoto()
+    assert.isOk(element.value)
+  })
+
+  test('when no photo can be taken Capture comes back on and the error shows', async () => {
+    const element = await withCamera()
+    element.imageCapture = undefined
+    element.shadowRoot.querySelector('video').srcObject = null
+    await until(() => element.shadowRoot.querySelector('video').videoWidth === 0)
+    await element.capturePhoto()
+    assert.isNotOk(element.value)
+    assert.isFalse(button(element, '#capture-button').hasAttribute('disabled'))
+    assert.notEqual(errorShown(element), '')
+  })
+
+  test('when shrinking the photo fails Capture comes back on and the error shows', async () => {
+    const element = await withCamera()
+    element.imageCapture = undefined
+    element.reducePhoto = async () => { throw new Error('reduce failed') }
+    await element.capturePhoto()
+    assert.isNotOk(element.value)
+    assert.isFalse(button(element, '#capture-button').hasAttribute('disabled'))
+    assert.notEqual(errorShown(element), '')
+  })
+
+  test('a camera that cannot open says so and leaves no unhandled error', async () => {
+    navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('denied', 'NotAllowedError'))
+    const element = fixture('TangyPhotoCaptureFixture')
+    await until(() => errorShown(element) !== '')
+    assert.isTrue(button(element, '#capture-button').hasAttribute('disabled'))
+    assert.deepEqual(rejections, [])
+  })
+
+  test('when the back camera is missing and the fallback camera fails too, it says so', async () => {
+    navigator.mediaDevices.getUserMedia = () => Promise.reject(Object.assign(new Error('over'), { name: 'OverconstrainedError', constraint: 'facingMode' }))
+    const element = fixture('TangyPhotoCaptureFixture')
+    await until(() => errorShown(element) !== '')
+    await new Promise(r => setTimeout(r, 50))
+    assert.deepEqual(rejections, [])
+  })
+
+  test('switching to a camera that cannot open says so', async () => {
+    const element = await withCamera()
+    navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('gone', 'NotReadableError'))
+    element.toggleCamera()
+    await until(() => errorShown(element) !== '')
+    await new Promise(r => setTimeout(r, 50))
+    assert.deepEqual(rejections, [])
+  })
+})
