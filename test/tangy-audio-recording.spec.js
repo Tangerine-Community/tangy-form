@@ -145,6 +145,32 @@ suite('tangy-audio-recording', () => {
     assert.equal(input.recordingTime, '00:00');
   });
 
+  test('a restored isRecording with nothing recording counts as stopped: Record works, Next and Back go on', () => {
+    const form = openForm('AudioFixture');
+    const input = form.querySelector('tangy-audio-recording');
+    input.setProps({ name: 'audio1', isRecording: true });
+    const shown = id => input.shadowRoot.querySelector(`#${id}`).style.display !== 'none';
+    assert.isFalse(input.isRecording);
+    assert.isFalse(input.getProps().isRecording);
+    assert.isFalse(input.shadowRoot.querySelector('#startRecording').hasAttribute('disabled'));
+    assert.isTrue(shown('startRecording'));
+    assert.isFalse(shown('stopRecording'));
+    assert.isTrue(input.validate());
+    assert.isTrue(input.validate_back());
+  });
+
+  test('a restored isRecording with a saved recording shows Play and Clear', () => {
+    const form = openForm('AudioFixture');
+    const input = form.querySelector('tangy-audio-recording');
+    input.setProps({ name: 'audio1', isRecording: true, value: 'data:audio/webm;base64,GkXfow==' });
+    const shown = id => input.shadowRoot.querySelector(`#${id}`).style.display !== 'none';
+    assert.isTrue(shown('playRecording'));
+    assert.isFalse(shown('stopRecording'));
+    assert.isTrue(shown('deleteRecording'));
+    assert.isFalse(input.shadowRoot.querySelector('#deleteRecording').hasAttribute('disabled'));
+    assert.isTrue(input.validate());
+  });
+
   test('an answer can be saved: its props survive the structured clone IndexedDB does', () => {
     // A property called `part` would read back the browser's own Element.part (a DOMTokenList),
     // which IndexedDB refuses, so the whole response failed to save.
