@@ -436,7 +436,7 @@ export class TangyAudioRecording extends TangyInputBase {
   }
 
   async startRecording() {
-    if (this.isRecording) return;
+    if (this._sessionRunning()) return;
     this.isRecording = true;
     this.audioBlob = null;
     this.audioChunks = [];
@@ -715,8 +715,14 @@ export class TangyAudioRecording extends TangyInputBase {
     }
   }
 
+  // A live session, not isRecording: a response saved mid-recording restores isRecording true.
+  _sessionRunning() {
+    const live = this._session;
+    return !!(live && !live.finished && !live.cancelled);
+  }
+
   deleteRecording() {
-    if (this.isRecording) return;
+    if (this._sessionRunning()) return;
     this.isPlaying = false;
     this.audioBlob = null;
     this.audioChunks = [];

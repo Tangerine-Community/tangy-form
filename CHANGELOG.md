@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+`tangy-audio-recording`: fix: a form resumed after the app was killed mid-recording starts its background recording again as the next part, and a recording saved mid-recording can be recorded again or deleted (the saved `isRecording: true` used to block both).
+
 `tangy-video-capture`: fix: each video on a page records its own camera and microphone (before, every video recorded the last one opened, so a video without sound next to one with sound recorded sound). `front-camera` now defaults to off, so the editor's switch can turn it off; off asks for the back camera, on for the front one, and `no-video-constraints` lets the device choose (functional change: before, the camera choice was ignored unless `no-video-constraints` was set, and then inverted).
 
 `tangy-photo-capture`, `tangy-video-capture`, `tangy-audio-recording`: fix: button labels and the Recording badge follow a language switch (`t-select` fires `lang-ready` on `<body>` without a reload); before, they kept the language the page opened in.

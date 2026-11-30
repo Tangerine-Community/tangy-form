@@ -127,6 +127,24 @@ suite('tangy-audio-recording', () => {
     window.MediaRecorder = RealMediaRecorder;
   });
 
+  test('an answer saved while it recorded can be recorded again after a resume', async () => {
+    const form = openForm('AudioFixture');
+    const input = form.querySelector('tangy-audio-recording');
+    input.setProps({ name: 'audio1', isRecording: true });
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    input.startRecording();
+    await waitFor(() => chunks.length >= 1);
+    input.stopRecording();
+  });
+
+  test('an answer saved while it recorded can be deleted after a resume', () => {
+    const form = openForm('AudioFixture');
+    const input = form.querySelector('tangy-audio-recording');
+    input.setProps({ name: 'audio1', isRecording: true, recordingTime: '00:14' });
+    input.deleteRecording();
+    assert.equal(input.recordingTime, '00:00');
+  });
+
   test('an answer can be saved: its props survive the structured clone IndexedDB does', () => {
     // A property called `part` would read back the browser's own Element.part (a DOMTokenList),
     // which IndexedDB refuses, so the whole response failed to save.
@@ -381,6 +399,15 @@ suite('tangy-audio-recording', () => {
       const blob = await (await fetch(updates[0].detail.value.value)).blob();
       const bytes = chunks.reduce((sum, chunk) => sum + chunk.detail.data.size, 0);
       assert.equal(blob.size, bytes, 'the file is this part, not an earlier one');
+    });
+
+    test('a form resumed after the app was killed mid-recording records the next part', async () => {
+      // The tablet saved the input while it recorded, so the saved props say isRecording: true.
+      const form = fixture('BackgroundLaterFixture');
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      resumeLater(form, { recordingPart: 1, recordedSeconds: 15, isRecording: true, value: 'blob:dead' });
+      await waitFor(() => chunks.length >= 1);
+      assert.equal(chunks[0].detail.part, 2);
     });
 
     test('a completed response does not start the microphone', async () => {
