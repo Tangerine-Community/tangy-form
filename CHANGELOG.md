@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+`tangy-video-capture`: fix: each video on a page records its own camera and microphone (before, every video recorded the last one opened, so a video without sound next to one with sound recorded sound). `front-camera` now defaults to off, so the editor's switch can turn it off; off asks for the back camera, on for the front one, and `no-video-constraints` lets the device choose (functional change: before, the camera choice was ignored unless `no-video-constraints` was set, and then inverted).
+
 `tangy-photo-capture`, `tangy-video-capture`, `tangy-audio-recording`: fix: button labels and the Recording badge follow a language switch (`t-select` fires `lang-ready` on `<body>` without a reload); before, they kept the language the page opened in.
 
 `tangy-audio-recording`: a background recording shows one "Recording" badge with a blinking red dot and the elapsed time on every section, top-left just below the app header (top-right when `<html dir="rtl">`), until it stops. Hosts set the header height with `--tangy-recording-badge-top` (default 64px). A normal Record button does not show it. `tangy-timed` and `tangy-untimed-grid` pin their button bar below the badge while it shows, so it never covers grid buttons.

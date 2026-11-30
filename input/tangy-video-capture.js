@@ -212,7 +212,7 @@ export class TangyVideoCapture extends TangyInputBase {
             },
             frontCamera: {
                 type: Boolean,
-                value: true,
+                value: false,
                 reflectToAttribute: true
             },
             recordAudio: {
@@ -269,7 +269,6 @@ export class TangyVideoCapture extends TangyInputBase {
         this.handleSuccess = (stream) => {
             this.currentStream = stream
             this.enableButtons(["#record"])
-            window.stream = stream;
 
             const gumVideo = this.shadowRoot.querySelector('video#gum');
             gumVideo.srcObject = stream;
@@ -294,15 +293,9 @@ export class TangyVideoCapture extends TangyInputBase {
             }
         }
         this.getConstraints = () => {
-            if (typeof this.noVideoConstraints === 'undefined' || this.noVideoConstraints === 'true') {
-                return {video: {width: this.videoWidth, height: this.videoHeight}, audio:this.recordAudio}
-            } else {
-                if (this.frontCamera) {
-                    return {video: {facingMode: {exact: "user"}, width: this.videoWidth, height: this.videoHeight}, audio:this.recordAudio}
-                } else {
-                    return {video: {facingMode: {exact: "environment"}, width: this.videoWidth, height: this.videoHeight}, audio:this.recordAudio}
-                }
-            }
+            const video = {width: this.videoWidth, height: this.videoHeight}
+            if (!this.noVideoConstraints) video.facingMode = {exact: this.frontCamera ? "user" : "environment"}
+            return {video, audio: this.recordAudio}
         }
 
         this.startRecording = () => {
@@ -322,7 +315,7 @@ export class TangyVideoCapture extends TangyInputBase {
             };
 
             try {
-                this.mediaRecorder = new MediaRecorder(window.stream, options);
+                this.mediaRecorder = new MediaRecorder(this.currentStream, options);
             } catch (e) {
                 console.error('Exception while creating MediaRecorder:', e);
                 this.errorMsgElement.innerHTML = `Exception while creating MediaRecorder: ${JSON.stringify(e)}`;

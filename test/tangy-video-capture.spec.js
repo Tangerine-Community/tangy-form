@@ -30,10 +30,36 @@ registerFixture('VideoShortFixture', `
 </tangy-form>
 `);
 
+registerFixture('TwoVideosFixture', `
+<tangy-form id="two-videos-form" title="Video form">
+  <tangy-form-item id="item1" title="1">
+    <tangy-video-capture name="video1"></tangy-video-capture>
+    <tangy-video-capture name="video2" record-audio></tangy-video-capture>
+  </tangy-form-item>
+</tangy-form>
+`);
+
+registerFixture('FrontCameraFixture', `
+<tangy-form id="front-camera-form" title="Video form">
+  <tangy-form-item id="item1" title="1">
+    <tangy-video-capture name="video1" front-camera></tangy-video-capture>
+  </tangy-form-item>
+</tangy-form>
+`);
+
+registerFixture('AnyCameraFixture', `
+<tangy-form id="any-camera-form" title="Video form">
+  <tangy-form-item id="item1" title="1">
+    <tangy-video-capture name="video1" no-video-constraints></tangy-video-capture>
+  </tangy-form-item>
+</tangy-form>
+`);
+
 const DEFAULT_TIMESLICE_MS = TangyVideoCapture.TIMESLICE_MS;
 const RealMediaRecorder = window.MediaRecorder;
 const realGetUserMedia = navigator.mediaDevices.getUserMedia;
 let recorderOptions;
+let recorderStreams;
 let cameraConstraints;
 let drawTimer;
 
@@ -88,10 +114,12 @@ suite('tangy-video-capture', () => {
       return fakeCamera();
     };
     recorderOptions = [];
+    recorderStreams = [];
     window.MediaRecorder = class extends RealMediaRecorder {
       constructor(stream, options) {
         super(stream, { ...options, mimeType: undefined });
         recorderOptions.push(options);
+        recorderStreams.push(stream);
       }
     };
   });
@@ -105,6 +133,37 @@ suite('tangy-video-capture', () => {
 
   test('pieces every 5 s', () => {
     assert.equal(DEFAULT_TIMESLICE_MS, 5000);
+  });
+
+  test('two videos on one page each record their own stream: the one without sound stays silent', async () => {
+    const form = fixture('TwoVideosFixture');
+    form.newResponse();
+    form.querySelector('#item1').shadowRoot.querySelector('dom-if').render();
+    const silent = form.querySelector('[name=video1]');
+    const withSound = form.querySelector('[name=video2]');
+    await waitFor(() => silent.currentStream && withSound.currentStream);
+    silent.startRecording();
+    silent.stopRecording();
+    assert.strictEqual(recorderStreams[0], silent.currentStream);
+    assert.notStrictEqual(recorderStreams[0], withSound.currentStream);
+  });
+
+  test('without front-camera the back camera is asked for, and turning it off sticks', async () => {
+    const { input } = await openVideo('VideoFixture');
+    assert.isFalse(input.frontCamera);
+    assert.isFalse(input.hasAttribute('front-camera'));
+    assert.deepEqual(cameraConstraints[0].video.facingMode, { exact: 'environment' });
+  });
+
+  test('front-camera asks for the front camera', async () => {
+    const { input } = await openVideo('FrontCameraFixture');
+    assert.isTrue(input.frontCamera);
+    assert.deepEqual(cameraConstraints[0].video.facingMode, { exact: 'user' });
+  });
+
+  test('no-video-constraints lets the device choose the camera', async () => {
+    await openVideo('AnyCameraFixture');
+    assert.isUndefined(cameraConstraints[0].video.facingMode);
   });
 
   test('default max length (5 min) records 720p at 1.5 Mbps with 32 kbps audio', async () => {
