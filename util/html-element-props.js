@@ -37,8 +37,27 @@ HTMLElement.prototype.getProps = function () {
   return Object.assign({}, props, { tagName: this.tagName })
 }
 
+// Logic (on-change scripts, scoring) comes from form.html only, never from saved props.
+const LOGIC_KEY = /^on[A-Z]|Logic$|If$/
+
+// Every property the element's class chain declares (Polymer and lit), or null if none do.
+function declaredProps(el) {
+  if (Array.isArray(el.constructor._props)) return new Set(el.constructor._props)
+  const names = new Set()
+  for (let c = el.constructor; c && c !== HTMLElement; c = Object.getPrototypeOf(c)) {
+    if (c.hasOwnProperty('properties') && c.properties) Object.keys(c.properties).forEach(name => names.add(name))
+  }
+  return names.size ? names : null
+}
+
 HTMLElement.prototype.setProps = function (props = {}) {
-  let propsObject = Object.assign({}, props)
+  const declared = declaredProps(this)
+  let propsObject = {}
+  for (const key of Object.keys(props)) {
+    if (LOGIC_KEY.test(key) || key.startsWith('_')) continue
+    if (declared && !declared.has(key)) continue
+    propsObject[key] = props[key]
+  }
   delete propsObject.tagName
   delete propsObject.constructorName
   // Special cases for some properties that need to be set early so they are set when Setters get called later.

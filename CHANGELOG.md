@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+All inputs (`setProps`): security: restoring saved props sets only properties the element declares, and never a logic property (`on…`, `…Logic`, `…If`) or a `_` key. A response could set `onChange` on `tangy-acasi` / `tangy-eftouch`, which reflects to the evaluated `on-change` attribute. Answers and state (value, hidden, disabled, required, grid mode, recording part) restore as before.
+
 `tangy-form`: security: opening a saved response restores only state (answers, open/hidden/disabled, completion). Form and section settings and logic (`title`, `customScoringLogic`, `cycleSequences`, any other key) come from the form definition, and a response can no longer bring `_injected`, whose names were written into the on-change script. A section's lock follows the form: locked when the form is complete (summary sections stay unlocked), whatever `locked` the response holds.
 
 `tangy-audio-recording`: fix: a form resumed after the app was killed mid-recording starts its background recording again as the next part, and a recording saved mid-recording can be recorded again or deleted (the saved `isRecording: true` used to block both).
