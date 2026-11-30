@@ -16,6 +16,7 @@ const tangyFormReducer = function (state = initialState, action) {
   switch(action.type) {
 
     case 'FORM_OPEN':
+      action = { ...action, response: stateOnlyResponse(action.response, action.formInDom) }
       let {cycleSequences} = action.response.form;
       const lastCycleIndex = `${action.response.form.id}-lastCycleIndex`
       const cycleSequencesArray = cycleSequences && cycleSequences.split('\n').map(e=>e.trim())
@@ -38,8 +39,9 @@ const tangyFormReducer = function (state = initialState, action) {
       // Ensure that the only items we have in the response are those that are in the DOM but maintain state of the existing items in the response.
       newState.items = action.itemsInDom.map((itemInDom, index) => {
         let result = newState.items.find(item => item.id === itemInDom.id);
-        let merged = { ...itemInDom, ...result }
-        return result ? {...merged}: {...itemInDom}
+        // A completed form's items are locked, as FORM_RESPONSE_COMPLETE does; never the response's flag.
+        const locked = !!newState.form.complete && !itemInDom.summary
+        return { ...itemInDom, ...(result || {}), locked }
         }
       )
       // Determine items not in sequence and items in sequence. Then shove items not in sequence after the first entry in 
@@ -502,6 +504,22 @@ function calculateTargets(state) {
   newState.items = newState.items.map((item, i) => Object.assign({}, item, { showCompleteButton: (indexOfLastItem === i) ? true : false}))
 
   return newState
+}
+
+// State a saved response may restore. Everything else, logic included, comes from form.html.
+const FORM_STATE_KEYS = ['complete', 'linearMode', 'hideClosedItems', 'fullscreen', 'fullscreenEnabled',
+  'fullScreenGranted', 'hasSummary', 'exitClicks', 'endUnixtime', 'lastSaveUnixtime']
+const ITEM_STATE_KEYS = ['id', 'inputs', 'open', 'incomplete', 'disabled', 'hidden', 'isDirty', 'customScore',
+  'firstOpenTime', 'exitClicks', 'hideButtons', 'hideBackButton', 'hideNextButton', 'showCompleteButton',
+  'fullscreen', 'fullscreenEnabled', 'fullscreenNavAlign']
+
+const pick = (obj = {}, keys) => keys.reduce((acc, key) => obj.hasOwnProperty(key) ? { ...acc, [key]: obj[key] } : acc, {})
+
+function stateOnlyResponse(response, formInDom) {
+  const form = formInDom
+    ? { ...formInDom, ...pick(response.form, FORM_STATE_KEYS) }
+    : pick(response.form, ['id', 'title', ...FORM_STATE_KEYS])
+  return { ...response, form, items: (response.items || []).map(item => pick(item, ITEM_STATE_KEYS)) }
 }
 
 export {tangyFormReducer}

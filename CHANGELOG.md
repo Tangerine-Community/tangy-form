@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+`tangy-form`: security: opening a saved response restores only state (answers, open/hidden/disabled, completion). Form and section settings and logic (`title`, `customScoringLogic`, `cycleSequences`, any other key) come from the form definition, and a response can no longer bring `_injected`, whose names were written into the on-change script. A section's lock follows the form: locked when the form is complete (summary sections stay unlocked), whatever `locked` the response holds.
+
 `tangy-audio-recording`: fix: a form resumed after the app was killed mid-recording starts its background recording again as the next part, and a recording saved mid-recording can be recorded again or deleted (the saved `isRecording: true` used to block both).
 
 `tangy-video-capture`: fix: each video on a page records its own camera and microphone (before, every video recorded the last one opened, so a video without sound next to one with sound recorded sound). `front-camera` now defaults to off, so the editor's switch can turn it off; off asks for the back camera, on for the front one, and `no-video-constraints` lets the device choose (functional change: before, the camera choice was ignored unless `no-video-constraints` was set, and then inverted).

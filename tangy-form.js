@@ -69,7 +69,7 @@ export class TangyForm extends PolymerElement {
   // Set a form response to this property to resume a form response.
   set response(value) {
     this._responseHasBeenSet = true
-    this.store.dispatch({ type: 'FORM_OPEN', response: value, itemsInDom: [...this.querySelectorAll('tangy-form-item')].map(itemEl => itemEl.getProps())})
+    this.store.dispatch({ type: 'FORM_OPEN', response: value, formInDom: this.getProps(), itemsInDom: [...this.querySelectorAll('tangy-form-item')].map(itemEl => itemEl.getProps())})
     this.fireHook('on-open')
     // Form-wide inputs (a background recording) start even when their section is not open. Next tick:
     // the form may not be on the page yet.
