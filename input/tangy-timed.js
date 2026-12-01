@@ -243,6 +243,10 @@ class TangyTimed extends TangyInputBase {
 `;
   }
 
+  static get stateProps() {
+    return ['mode', 'timeRemaining', 'gridAutoStopped', 'startTime', 'endTime', 'gridVarItemAtTime', 'gridVarTimeIntermediateCaptured']
+  }
+
   static get is() { return 'tangy-timed'; }
   static get properties() {
     return {

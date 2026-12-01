@@ -119,6 +119,8 @@ export class TangyAudioRecording extends TangyInputBase {
       </div>
     `;
   }
+  static get stateProps() { return ['recordingPart', 'recordedSeconds', 'durationSeconds', 'recordingTime'] }
+
   static get is() {
     return 'tangy-audio-recording'
   }

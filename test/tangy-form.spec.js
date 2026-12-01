@@ -354,7 +354,7 @@ import * as Polymer from '../node_modules/@polymer/polymer/polymer-legacy.js'
           element2.querySelector('#item-1').shadowRoot.querySelector('dom-if').render()
           element2.querySelector('#item-1').shadowRoot.querySelector('#open').click()
           assert.equal(element2.querySelector('#item-1').querySelector('[name=input1]').value, 'foo')
-          assert.equal(element2.querySelector('#item-1').querySelector('[name=input1]').label, 'A modified label')
+          assert.notEqual(element2.querySelector('#item-1').querySelector('[name=input1]').label, 'A modified label')
           element2.querySelector('#item-2').shadowRoot.querySelector('dom-if').render()
           element2.querySelector('#item-2').shadowRoot.querySelector('#open').click()
           assert.equal(element2.querySelector('#item-2').querySelector('[name=input2]').value, 'bar')

@@ -78,6 +78,8 @@ class TangyToggleButton extends TangyInputBase {
   `;
   }
 
+  static get stateProps() { return ['pressed', 'highlighted', 'captured'] }
+
   static get is() { return 'tangy-toggle-button'; }
   static get properties() {
     return {

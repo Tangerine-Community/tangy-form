@@ -50,13 +50,33 @@ function declaredProps(el) {
   return names.size ? names : null
 }
 
+// State an input restores from a saved response. Settings, labels and logic come from form.html only.
+const COMMON_STATE_PROPS = ['value', 'hidden', 'disabled', 'invalid', 'incomplete', 'skipped', 'hasDiscrepancy', 'hasWarning']
+
+// COMMON_STATE_PROPS plus every `static stateProps` on the element's class chain.
+function stateProps(el) {
+  const names = new Set(COMMON_STATE_PROPS)
+  for (let c = el.constructor; c && c !== HTMLElement; c = Object.getPrototypeOf(c)) {
+    if (c.hasOwnProperty('stateProps')) c.stateProps.forEach(name => names.add(name))
+  }
+  return names
+}
+
+// A form or form item sets `static restoresDeclaredProps`: the reducer has already reduced its saved state.
+function restorable(el) {
+  if (!el.constructor.restoresDeclaredProps) {
+    const state = stateProps(el)
+    return key => state.has(key)
+  }
+  const declared = declaredProps(el)
+  return key => !LOGIC_KEY.test(key) && !key.startsWith('_') && (!declared || declared.has(key))
+}
+
 HTMLElement.prototype.setProps = function (props = {}) {
-  const declared = declaredProps(this)
+  const restores = restorable(this)
   let propsObject = {}
   for (const key of Object.keys(props)) {
-    if (LOGIC_KEY.test(key) || key.startsWith('_')) continue
-    if (declared && !declared.has(key)) continue
-    propsObject[key] = props[key]
+    if (restores(key)) propsObject[key] = props[key]
   }
   delete propsObject.tagName
   delete propsObject.constructorName

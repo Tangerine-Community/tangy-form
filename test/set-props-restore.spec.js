@@ -7,6 +7,7 @@ import '../input/tangy-gate.js';
 
 class RestoreBase extends PolymerElement {
   static get properties() { return { value: { type: String }, hidden: { type: Boolean } } }
+  static get stateProps() { return ['recordingPart'] }
 }
 class RestoreChild extends RestoreBase {
   static get properties() {
@@ -37,14 +38,13 @@ suite('setProps restores declared state only', () => {
 
   test('admit: value and state set by on-change restore on a Polymer input', () => {
     const el = make('tangy-input');
-    el.setProps({ name: 'a', value: 'x', hidden: true, disabled: true, required: true, tagName: 'TANGY-INPUT' });
+    el.setProps({ name: 'a', value: 'x', hidden: true, disabled: true, tagName: 'TANGY-INPUT' });
     assert.equal(el.value, 'x');
     assert.isTrue(el.hidden);
     assert.isTrue(el.disabled);
-    assert.isTrue(el.required);
   });
 
-  test('admit: a property declared on a parent class restores', () => {
+  test('admit: stateProps declared on a parent class restore', () => {
     const el = make('restore-child');
     el.setProps({ value: 'x', hidden: true, recordingPart: 2 });
     assert.equal(el.value, 'x');
@@ -52,11 +52,12 @@ suite('setProps restores declared state only', () => {
     assert.equal(el.recordingPart, 2);
   });
 
-  test('admit: a lit input restores its declared state', () => {
+  test('admit: a lit input restores its state, not its settings', () => {
     const el = make('tangy-gate');
-    el.setProps({ value: true, inProgress: 'Working', evil: 'z' });
+    el.setProps({ value: true, hidden: true, inProgress: 'Working', evil: 'z' });
     assert.isTrue(el.value);
-    assert.equal(el.inProgress, 'Working');
+    assert.isTrue(el.hidden);
+    assert.notEqual(el.inProgress, 'Working');
     assert.notProperty(el, 'evil');
   });
 });

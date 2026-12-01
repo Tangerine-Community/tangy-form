@@ -199,6 +199,8 @@ class TangyUntimedGrid extends TangyInputBase {
 `;
   }
 
+  static get stateProps() { return ['mode', 'gridAutoStopped'] }
+
   static get is() { return 'tangy-untimed-grid'; }
   static get properties() {
     return {

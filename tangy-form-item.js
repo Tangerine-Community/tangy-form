@@ -26,6 +26,8 @@ export class TangyFormItem extends PolymerElement {
 
   static get is() { return 'tangy-form-item'; }
 
+  static get restoresDeclaredProps() { return true }
+
   connectedCallback() {
     if (this.querySelector('template')) {
       this.template = this.querySelector('template').innerHTML

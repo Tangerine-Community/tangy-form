@@ -340,6 +340,8 @@ export class TangyForm extends PolymerElement {
 
   static get is() { return 'tangy-form'; }
 
+  static get restoresDeclaredProps() { return true }
+
   static get properties() {
     return {
       fullscreenNavAlign: {

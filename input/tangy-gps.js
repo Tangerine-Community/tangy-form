@@ -17,6 +17,8 @@ import { TangyInputBase } from '../tangy-input-base.js'
  */
 class TangyGps extends TangyInputBase {
 
+  static get stateProps() { return ['inGeofence'] }
+
   static get is() { return 'tangy-gps'; }
 
   constructor() {
