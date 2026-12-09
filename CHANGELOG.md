@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+`tangy-untimed-grid`, `tangy-timed`: fix: the row marker marks every item on the row incorrect, or clears the row when every item on it is already marked, and saves it like a tap (`value: 'on'`), so the score and exports count it. One tap on a row-marked item unmarks it. The row marker fires `change`, and when it meets the auto stop rule the grid stops with the last item of the row as last attempted (before, the untimed grid threw `this.stopGrid is not a function`). Before, the untimed row marker saved nothing the score read, and the timed one saved `value: 'off'` and flipped items already tapped back to correct.
+
 `tangy-photo-capture`: fix: Capture no longer stays switched off when the camera cannot take a still photo. Some laptop webcams reject ImageCapture.takePhoto ("setPhotoOptions failed") and Firefox and Safari have no ImageCapture; the photo is then a frame of the preview, still shrunk to the photo size. Any other failure shows "Could not take the photo. Please try again." and switches Capture back on, and a camera that cannot open shows "Camera not available" instead of failing silently. New translation keys: "Could not take the photo. Please try again.", "Camera not available".
 
 `tangy-audio-recording`: fix: a response saved while it recorded no longer reopens stuck on Stop. The restored `isRecording: true` with nothing recording counts as stopped, so Record (or Play and Clear when there is a recording) shows, and Next and Back no longer say "Stop the recording before continuing".

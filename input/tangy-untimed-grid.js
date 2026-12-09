@@ -526,32 +526,23 @@ class TangyUntimedGrid extends TangyInputBase {
     }
   }
 
+  /**
+   * Marks every item on a row incorrect, or clears the row when every item on it is already marked.
+   * @param {number} rowNumber index of the row in the grid table
+   */
   rowMarkerClicked(rowNumber) {
-    switch (this.mode) {
-      case TANGY_UNTIMED_GRID_MODE_MARK:
-      case TANGY_UNTIMED_GRID_MODE_RUN:
-      let lastItemOnRow;
-      const allItems =  this.shadowRoot.querySelectorAll('tr')[rowNumber].querySelectorAll
-
-        this.shadowRoot.querySelectorAll('tr')[rowNumber].querySelectorAll('tangy-toggle-button')
-          .forEach(tangyToggleButtonEl => {
-            tangyToggleButtonEl.pressed = !tangyToggleButtonEl.pressed
-          })
-        let newValue = []
-        this.shadowRoot
-          .querySelectorAll('tangy-toggle-button')
-          .forEach(button => newValue.push(button.getProps()))
-        this.value = newValue
-        if (this.autoStop && this.shouldGridAutoStop()) {
-          // ignore if we're already in mode TANGY_UNTIMED_GRID_MODE_LAST_ATTEMPTED
-      if (this.mode !== TANGY_UNTIMED_GRID_MODE_LAST_ATTEMPTED) {
-        this.stopGrid()
-        this.gridAutoStopped = true
-        this.onStopClick(null, lastItemOnRow)
-      }
+    if (this.mode !== TANGY_UNTIMED_GRID_MODE_MARK && this.mode !== TANGY_UNTIMED_GRID_MODE_RUN) return
+    const rowButtons = [...this.shadowRoot.querySelectorAll('tr')[rowNumber].querySelectorAll('tangy-toggle-button')]
+    const markRow = !rowButtons.every(button => button.value === 'on')
+    rowButtons.forEach(button => { button.value = markRow ? 'on' : '' })
+    this.value = [...this.shadowRoot.querySelectorAll('tangy-toggle-button')].map(button => button.getProps())
+    this.dispatchEvent(new Event('change'))
+    if (markRow && this.autoStop && this.shouldGridAutoStop()) {
+      this.mode = TANGY_UNTIMED_GRID_MODE_LAST_ATTEMPTED
+      this.gridAutoStopped = true
+      this.onStopClick(null, rowButtons[rowButtons.length - 1].name)
     }
   }
-}
 
   onTangyToggleButtonClick(event) {
 
