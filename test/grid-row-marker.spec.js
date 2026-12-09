@@ -74,19 +74,19 @@ for (const tag of ['tangy-untimed-grid', 'tangy-timed']) {
       assert.equal(result.correct, 5)
     })
 
-    test('manual tap then whole row marked', async () => {
+    test('manual tap then row marker flips every item on the row', async () => {
       mounted = await mountGrid(tag)
       await mounted.tap(2)
       await mounted.markRow(1)
       await mounted.tap(6)
       await mounted.lastAttempted(7)
       const result = readout(mounted.grid)
-      assert.deepEqual(result.incorrect, ['i1', 'i2', 'i3', 'i4', 'i6'])
+      assert.deepEqual(result.incorrect, ['i1', 'i3', 'i4', 'i6'])
       assert.deepEqual(result.disagree, [])
-      assert.equal(result.correct, 2)
+      assert.equal(result.correct, 3)
     })
 
-    test('manual tap, whole row marked, then manual taps again', async () => {
+    test('manual tap, row marker, then manual taps again', async () => {
       mounted = await mountGrid(tag)
       await mounted.tap(2)
       await mounted.markRow(1)
@@ -94,12 +94,12 @@ for (const tag of ['tangy-untimed-grid', 'tangy-timed']) {
       await mounted.tap(6)
       await mounted.lastAttempted(7)
       const result = readout(mounted.grid)
-      assert.deepEqual(result.incorrect, ['i1', 'i2', 'i4', 'i6'])
+      assert.deepEqual(result.incorrect, ['i1', 'i4', 'i6'])
       assert.deepEqual(result.disagree, [])
-      assert.equal(result.correct, 3)
+      assert.equal(result.correct, 4)
     })
 
-    test('row marker on a fully marked row clears it', async () => {
+    test('row marker twice puts the row back', async () => {
       mounted = await mountGrid(tag)
       await mounted.markRow(1)
       await mounted.markRow(1)

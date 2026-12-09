@@ -527,17 +527,16 @@ class TangyUntimedGrid extends TangyInputBase {
   }
 
   /**
-   * Marks every item on a row incorrect, or clears the row when every item on it is already marked.
+   * Flips every item on a row: a correct item becomes incorrect and an incorrect item becomes correct.
    * @param {number} rowNumber index of the row in the grid table
    */
   rowMarkerClicked(rowNumber) {
     if (this.mode !== TANGY_UNTIMED_GRID_MODE_MARK && this.mode !== TANGY_UNTIMED_GRID_MODE_RUN) return
     const rowButtons = [...this.shadowRoot.querySelectorAll('tr')[rowNumber].querySelectorAll('tangy-toggle-button')]
-    const markRow = !rowButtons.every(button => button.value === 'on')
-    rowButtons.forEach(button => { button.value = markRow ? 'on' : '' })
+    rowButtons.forEach(button => { button.value = button.value === 'on' ? '' : 'on' })
     this.value = [...this.shadowRoot.querySelectorAll('tangy-toggle-button')].map(button => button.getProps())
     this.dispatchEvent(new Event('change'))
-    if (markRow && this.autoStop && this.shouldGridAutoStop()) {
+    if (rowButtons.some(button => button.value === 'on') && this.autoStop && this.shouldGridAutoStop()) {
       this.mode = TANGY_UNTIMED_GRID_MODE_LAST_ATTEMPTED
       this.gridAutoStopped = true
       this.onStopClick(null, rowButtons[rowButtons.length - 1].name)
