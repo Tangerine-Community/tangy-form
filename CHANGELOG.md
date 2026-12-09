@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+All inputs: response times. A form with `record-response-times` on `<tangy-form>` makes every input save `startTime` (shown), `firstSelectionTime` (first answer) and `selectionTime` (latest answer), in epoch ms, next to its value, and a resumed response keeps them. Inputs that fire `change` record on it; audio, video, photo, GPS, signature, consent and `tangy-keyboard-input` record when they take an answer. `tangy-eftouch` keeps its own times in its value. A form without the attribute saves exactly what it saved before.
+
 `tangy-untimed-grid`, `tangy-timed`: fix: the row marker flips every item on the row (a correct item becomes incorrect, an incorrect item becomes correct) and saves it like a tap (`value: 'on'`), so the score and exports count it. One tap on a row-marked item unmarks it. The row marker fires `change`, and when it meets the auto stop rule the grid stops with the last item of the row as last attempted (before, the untimed grid threw `this.stopGrid is not a function`). Before, the untimed row marker saved nothing the score read, and the timed one saved `value: 'off'`, which the score counted as incorrect even after the row was flipped back.
 
 `tangy-photo-capture`: fix: Capture no longer stays switched off when the camera cannot take a still photo. Some laptop webcams reject ImageCapture.takePhoto ("setPhotoOptions failed") and Firefox and Safari have no ImageCapture; the photo is then a frame of the preview, still shrunk to the photo size. Any other failure shows "Could not take the photo. Please try again." and switches Capture back on, and a camera that cannot open shows "Camera not available" instead of failing silently. New translation keys: "Could not take the photo. Please try again.", "Camera not available".

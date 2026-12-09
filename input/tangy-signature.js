@@ -189,10 +189,12 @@ export class TangySignature extends TangyInputBase {
       return alert(t('Please provide a signature first.'));
     }
     this.value = this.signaturePad.toDataURL('image/jpeg');
+    this._recordResponseTime()
   }
 
   clearSignature() {
     this.value = ''
+    this._recordResponseTime()
     this.signaturePad.clear()
   }
 

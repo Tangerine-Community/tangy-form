@@ -573,6 +573,7 @@ export class TangyAudioRecording extends TangyInputBase {
     if (session.part) this.recordedSeconds = session.previousSeconds + (Date.now() - session.startTime) / 1000;
     this.audioBlob = blob;
     this.value = URL.createObjectURL(blob);
+    this._recordResponseTime();
     this._emit("TANGY_MEDIA_UPDATE", session.part ? { part: session.part } : {});
     if (session.part) this._saveToForm(session);
     if (this.background) {

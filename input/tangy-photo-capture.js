@@ -425,6 +425,7 @@ export class TangyPhotoCapture extends TangyInputBase {
   async acceptPhoto() {
     // If the application cancels the event, save to the local db.
     this.value = this.$.photoCaptureImage.src
+    this._recordResponseTime()
     const saveToFileSystemCancelled = !this.dispatchEvent(new CustomEvent('TANGY_MEDIA_UPDATE', {bubbles: true, detail: {value: this}, cancelable: true}))
     if (saveToFileSystemCancelled) {
       // Convert blob to base64 string

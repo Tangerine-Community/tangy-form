@@ -364,6 +364,7 @@ class TangyGps extends TangyInputBase {
       options);
   }
   saveCurrentPosition() {
+    this._recordResponseTime()
 
     if (this.referenceLatitude === undefined && this.referenceLongitude === undefined) {
       this.value = {

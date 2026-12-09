@@ -362,6 +362,7 @@ export class TangyKeyboardInput extends TangyInputLitBase {
 
   onKeyClick (character) {
     this.value += character
+    this._recordResponseTime()
     this.shadowRoot.querySelector('#inputValue').classList.add('highlight');
     const sleep = (milliseconds) => new Promise((res) => setTimeout(() => res(true), milliseconds))
     sleep(500).then(() => {
@@ -371,6 +372,7 @@ export class TangyKeyboardInput extends TangyInputLitBase {
 
   onErasureKeyClick () {
     this.value = this.value.slice(0, -1)
+    this._recordResponseTime()
   }
 
   applyLabel(label) {

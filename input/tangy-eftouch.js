@@ -14,6 +14,8 @@ import { TangyInputBase } from '../tangy-input-base.js'
  */
 export class TangyEftouch extends TangyInputBase {
 
+  static get ownResponseTimes() { return true }
+
   static get stateProps() {
     return ['correct', 'incorrect', 'inputSoundTriggered', 'openSoundTriggered', 'transitionSoundTriggered']
   }

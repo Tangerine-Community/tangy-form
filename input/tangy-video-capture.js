@@ -333,6 +333,7 @@ export class TangyVideoCapture extends TangyInputBase {
                 const blob = new Blob(this.recordedBlobs, {type: 'video/webm'});
                 const url = URL.createObjectURL(blob);
                 this.value = url
+                this._recordResponseTime()
                 console.log('Recorded Blobs: ', this.recordedBlobs);
                 this._emit('TANGY_MEDIA_UPDATE', {})
                 this.$.gum.classList.remove('recording-active')

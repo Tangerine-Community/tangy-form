@@ -220,15 +220,18 @@ class TangyConsent extends TangyInputBase {
 
   clickedConsentYes() {
     this.value = 'yes'
+    this._recordResponseTime()
   }
 
   clickedConsentNo() {
     if (this.confirmNo) {
       if (confirm(this.t.confirm_no) == true) {
         this.value = 'no'
+        this._recordResponseTime()
       }
     } else {
       this.value = 'no'
+      this._recordResponseTime()
     }
   }
 
@@ -239,6 +242,7 @@ class TangyConsent extends TangyInputBase {
     } else {
       this.value = ''
     }
+    this._recordResponseTime()
   }
 
   onValueChange(value) {
