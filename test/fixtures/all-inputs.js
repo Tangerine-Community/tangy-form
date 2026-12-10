@@ -3,6 +3,7 @@ import '../../tangy-form.js'
 import '../../input/tangy-input.js'
 import '../../input/tangy-checkbox.js'
 import '../../input/tangy-checkboxes.js'
+import '../../input/tangy-rank.js'
 import '../../input/tangy-radio-buttons.js'
 import '../../input/tangy-radio-blocks.js'
 import '../../input/tangy-select.js'
@@ -77,6 +78,7 @@ export const TYPES = [
   { tag: 'tangy-radio-buttons', page: 'Choices', markup: a => `<tangy-radio-buttons name="q" label="Pick one" ${a}>${OPTIONS}</tangy-radio-buttons>`, answer: pickFirst },
   { tag: 'tangy-radio-blocks', page: 'Choices', markup: a => `<tangy-radio-blocks name="q" label="Pick a block" ${a}>${OPTIONS}</tangy-radio-blocks>`, answer: pickFirst },
   { tag: 'tangy-checkboxes', page: 'Choices', markup: a => `<tangy-checkboxes name="q" label="Pick any" ${a}>${OPTIONS}</tangy-checkboxes>`, answer: pickFirst },
+  { tag: 'tangy-rank', page: 'Choices', markup: a => `<tangy-rank name="q" label="Rank them" ${a}>${OPTIONS}</tangy-rank>`, answer: async el => { el.shadowRoot.querySelectorAll('.rank-option').forEach(b => b.click()); await wait(50) } },
   { tag: 'tangy-checkbox', page: 'Choices', markup: a => `<tangy-checkbox name="q" ${a}>I agree</tangy-checkbox>`, answer: async el => { el.value = 'on' } },
   { tag: 'tangy-toggle', page: 'Choices', markup: a => `<tangy-toggle name="q" ${a}>Switch</tangy-toggle>`, answer: async el => { el.value = 'on' } },
   { tag: 'tangy-select', page: 'Choices', markup: a => `<tangy-select name="q" label="Choose" ${a}>${OPTIONS}</tangy-select>`, answer: async el => { el.value = '2' } },

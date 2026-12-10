@@ -25,3 +25,4 @@ import './input/tangy-prompt-box.js';
 import './input/tangy-audio-playback.js';
 import './input/tangy-audio-recording.js';
 import './input/tangy-audio-recording-nlp.js';
+import './input/tangy-rank.js';
