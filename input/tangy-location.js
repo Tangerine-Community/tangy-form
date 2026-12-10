@@ -6,6 +6,8 @@ import '@polymer/paper-input/paper-input.js'
 import '../style/tangy-element-styles.js';
 import '../style/tangy-common-styles.js'
 import { TangyInputBase } from '../tangy-input-base.js'
+
+const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 /**
  * `tangy-location`
  * 
@@ -441,6 +443,26 @@ class TangyLocation extends TangyInputBase {
       text-transform: capitalize;
     }
   /* End of Materialize Select Styles */
+      #search-box { position: relative; margin-bottom: 12px; }
+      #search {
+        box-sizing: border-box; width: 100%; min-height: 48px; padding: 12px; font: inherit; color: inherit;
+        background: var(--tangy-input--background, #FFFFFF);
+        border: 1px solid var(--tangy-input--border-color, #6D6E71); border-radius: var(--tangy-input--border-radius, 8px);
+      }
+      #search:focus-visible, .result:focus-visible { outline: 3px solid var(--tangy-input--focus-color, #CC5500); outline-offset: 2px; }
+      #results {
+        list-style: none; margin: 4px 0 0; padding: 4px; max-height: 280px; overflow-y: auto;
+        background: #FFFFFF; border: 1px solid #A7A9AC; border-radius: 8px; box-shadow: 0 2px 8px rgba(0, 0, 0, .12);
+      }
+      #results:empty { display: none; }
+      .result {
+        display: block; width: 100%; min-height: 44px; padding: 10px 12px; text-align: start; font: inherit; color: inherit;
+        background: none; border: 0; border-radius: 6px; cursor: pointer;
+      }
+      .result:hover { background: #F1EFE8; }
+      .level-name { color: #6D6E71; }
+      #no-matches { margin: 6px 2px 0; color: #6D6E71; }
+      #metadata { margin-top: 6px; }
       </style>
       <div id="container"></div>
 `;
@@ -570,6 +592,15 @@ class TangyLocation extends TangyInputBase {
     if (this.filterByGlobal) this.filterBy = window.tangyLocationFilterBy
     // When we hear change events, it's coming from users interacting with select lists.
     this.shadowRoot.addEventListener('change', this.onSelectionChange.bind(this))
+    this.shadowRoot.addEventListener('input', (event) => {
+      if (event.target.id !== 'search') return
+      this._query = event.target.value
+      this.renderSearchResults()
+    })
+    this.shadowRoot.addEventListener('click', (event) => {
+      const result = event.target.closest && event.target.closest('.result')
+      if (result) this.chooseSearchResult(result.dataset.id)
+    })
     this.onLocationSrcChange();
   }
 
@@ -626,7 +657,13 @@ class TangyLocation extends TangyInputBase {
       <div id="qnum-number">${this.hasAttribute('question-number') ? `<label>${this.getAttribute('question-number')}</label>` : ''}</div>
       <div id="qnum-content">
         <label id="label" for="group">${this.hasAttribute('label') ? this.getAttribute('label') : ''}</label>
- 
+        <div id="search-box">
+          <input id="search" type="search" autocomplete="off" value="${escapeHtml(this._query)}" ${this.disabled ? 'disabled' : ''}
+            placeholder="${t('Search locations')}" aria-label="${t('Search locations')}" aria-controls="results">
+          <ul id="results" role="listbox"></ul>
+          <p id="no-matches" role="status" hidden>${t('No matches')}</p>
+        </div>
+
   ${selections.map((selection, i) => `
     
     <div class="mdc-select">
@@ -652,17 +689,7 @@ class TangyLocation extends TangyInputBase {
     </div>
     ${this.showMetaData && selection.value ? `
       <div id="metadata">
-        ${
-          [this._flatLocationList.locations.find(node => node.id === selection.value)]
-            .map(node => this._template
-              ? eval(`\`${this._template}\``)
-              : Object.keys(node)
-                .map(key => key !== 'parent' && key !== 'children' 
-                  ? `<b>${key}</b>: ${node[key]}<br>`
-                  : ''
-                ).join('')
-            ).join('')
-        }
+        ${this.metadataMarkup(selection.value)}
       </div>
     `:``}
     <br />
@@ -686,7 +713,73 @@ class TangyLocation extends TangyInputBase {
       </div>
     </div>
     `
+    this.renderSearchResults()
+  }
 
+  /**
+   * Markup for a place's metadata: its fields, or the element's template with ${node.field} filled in. Runs no code.
+   * @param {string} id the place's id
+   * @returns {string} escaped markup
+   */
+  metadataMarkup(id) {
+    const node = this._flatLocationList.locations.find(n => n.id === id)
+    if (!node) return ''
+    if (this._template && this._template.trim()) {
+      return this._template
+        .replace(/\$\{\s*node\.(\w+)\s*\}/g, (match, key) => escapeHtml(node[key]))
+        .replace(/\$\{[^}]*\}/g, '')
+    }
+    return Object.keys(node)
+      .filter(key => key !== 'parent' && key !== 'children')
+      .map(key => `<b>${escapeHtml(key)}</b>: ${escapeHtml(node[key])}<br>`)
+      .join('')
+  }
+
+  /** Lists the shown-level places whose name contains the search text, or "No matches". */
+  renderSearchResults() {
+    const results = this.shadowRoot.querySelector('#results')
+    if (!results) return
+    const query = (this._query || '').trim().toLowerCase()
+    const matches = query ? this.searchMatches(query) : []
+    results.innerHTML = matches.map(n => `<li role="option" aria-selected="false"><button type="button" class="result" data-id="${escapeHtml(n.id)}">
+      ${escapeHtml(n.label)} <span class="level-name level">(${escapeHtml(n.level)})</span></button></li>`).join('')
+    this.shadowRoot.querySelector('#no-matches').hidden = !query || matches.length > 0
+  }
+
+  /**
+   * @param {string} query lower-case text to find in a place's name
+   * @returns {Array} matching places on the shown levels, top level first, at most 50
+   */
+  searchMatches(query) {
+    const levels = this.levels()
+    const order = this.locationList.locationsLevels
+    return Loc.flatten(this.locationList).locations
+      .filter(n => levels.includes(n.level) && String(n.label).toLowerCase().includes(query))
+      .sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level) || String(a.label).localeCompare(String(b.label)))
+      .slice(0, 50)
+  }
+
+  /**
+   * Fills every shown level down to the level of the place with this id; the levels below wait to be picked.
+   * @param {string} id the place's id
+   */
+  chooseSearchResult(id) {
+    const flat = Loc.flatten(this.locationList).locations
+    const byId = new Map(flat.map(n => [n.id, n]))
+    const line = {}
+    for (let n = byId.get(id); n; n = byId.get(n.parent)) line[n.level] = n
+    const levels = this.levels()
+    const depth = levels.indexOf(byId.get(id).level)
+    this._query = ''
+    this.value = levels.map((level, i) => (i <= depth && line[level]
+      ? { level, value: line[level].id, label: line[level].label }
+      : { level, value: '', label: '' }))
+    this.dispatchEvent(new Event('change'))
+  }
+
+  /** @returns {Array<string>} the levels this element shows */
+  levels() {
+    return this.showLevels !== '' ? this.showLevels.split(',') : [...this.locationList.locationsLevels]
   }
 
   calculateLevelOptions(selections, levels) {
@@ -738,6 +831,7 @@ class TangyLocation extends TangyInputBase {
 
   // On selection change event, calculate our new value and dispatch an event.
   onSelectionChange(event) {
+    if (event.target.tagName !== 'SELECT') return
     // Get levels configured on this.showLevels.
     let levels = []
     if (this.showLevels !== '') {
