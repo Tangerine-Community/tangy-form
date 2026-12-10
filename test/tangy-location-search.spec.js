@@ -164,6 +164,21 @@ suite('tangy-location: search over every shown level, and metadata templates', (
     assert.equal(el.value[0].value, 'county1')
   })
 
+  test('a place name or id with markup shows as text in the list and can still be picked', async () => {
+    const label = 'School "A"><img src=x>'
+    const id = 's"1><b>'
+    const list = src({ locationsLevels: ['school'], locations: byId(node(id, label), node('s2', 'Other')) })
+    const el = await mount({ 'location-src': list })
+    assert.isNull($(el, 'select img'))
+    assert.isNull($(el, 'select b'))
+    const option = $$(el, 'select[name="school"] option').find((o) => o.value === id)
+    assert.exists(option, 'option keeps the raw id as its value')
+    assert.equal(option.textContent.trim(), label)
+    assert.equal(option.getAttribute('name'), label)
+    await pick(el, 'school', id)
+    assert.equal(el.value[0].value, id)
+  })
+
   test('search is off while disabled', async () => {
     const el = await mount({ 'location-src': TWO, disabled: '' })
     assert.isTrue($(el, '#search').disabled)

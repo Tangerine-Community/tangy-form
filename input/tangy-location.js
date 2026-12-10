@@ -676,11 +676,11 @@ class TangyLocation extends TangyInputBase {
       
       ${options[selection.level].sort((a, b) => a.label.localeCompare(b.label)).map((option, i) => `
         <option 
-          name="${option.label}"
-          value="${option.id}" 
+          name="${escapeHtml(option.label)}"
+          value="${escapeHtml(option.id)}" 
           ${(selection.value === option.id) ? 'selected' : ''}
          >
-          ${option.label}
+          ${escapeHtml(option.label)}
         </option>
       `)}
     </select>
