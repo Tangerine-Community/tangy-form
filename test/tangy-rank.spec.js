@@ -141,3 +141,62 @@ suite('tangy-rank', () => {
     assert.equal(badge(el, 'a'), '')
   })
 })
+
+const LONG_SENTENCE = 'Spend more time reading with my children every evening after school before dinner'
+const LONG_WORD = 'Kinderbetreuungseinrichtungsfinanzierungsgesetzesnovelle'
+
+function mountNarrow(dir = 'ltr') {
+  const host = document.createElement('div')
+  host.style.width = '320px'
+  host.setAttribute('dir', dir)
+  host.innerHTML = `<tangy-rank name="goals" label="Rank goals">
+    <option value="s">${LONG_SENTENCE}</option>
+    <option value="w">${LONG_WORD}</option>
+    <option value="x">Short</option></tangy-rank>`
+  document.body.appendChild(host)
+  return { host, el: host.firstElementChild }
+}
+
+const option = (el, name) => el.shadowRoot.querySelector(`.rank-option[data-name="${name}"]`)
+const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
+
+function assertTextClearOfBadge(el, name) {
+  const button = option(el, name)
+  const badgeRect = button.querySelector('.rank-badge').getBoundingClientRect()
+  assert.isAbove(badgeRect.width, 0, 'badge is shown')
+  for (const line of button.querySelector('.rank-label').getClientRects()) {
+    assert.isFalse(overlaps(line, badgeRect), `text line ${JSON.stringify(line)} under badge ${JSON.stringify(badgeRect)}`)
+  }
+}
+
+suite('tangy-rank on a narrow screen', () => {
+  teardown(() => document.querySelectorAll('tangy-rank').forEach(el => el.parentElement.remove()))
+
+  test('a long sentence wraps onto several lines inside the screen', () => {
+    const { host, el } = mountNarrow()
+    const rect = option(el, 's').getBoundingClientRect()
+    assert.isAtMost(rect.right, host.getBoundingClientRect().right)
+    assert.isAbove(option(el, 's').querySelector('.rank-label').getClientRects().length, 1)
+  })
+
+  test('one long word breaks instead of running off the screen', () => {
+    const { host, el } = mountNarrow()
+    const button = option(el, 'w')
+    assert.isAtMost(button.getBoundingClientRect().right, host.getBoundingClientRect().right)
+    assert.isAtMost(button.scrollWidth, button.clientWidth)
+  })
+
+  test('the rank badge does not cover long text', () => {
+    const { el } = mountNarrow()
+    tap(el, 's'); tap(el, 'w')
+    assertTextClearOfBadge(el, 's')
+    assertTextClearOfBadge(el, 'w')
+  })
+
+  test('the rank badge does not cover long text right to left', () => {
+    const { el } = mountNarrow('rtl')
+    tap(el, 's'); tap(el, 'w')
+    assertTextClearOfBadge(el, 's')
+    assertTextClearOfBadge(el, 'w')
+  })
+})

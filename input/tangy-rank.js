@@ -34,8 +34,10 @@ class TangyRank extends TangyInputBase {
           text-align: start;
           font: inherit;
           font-size: 1.1em;
-          padding: 14px 44px 14px 14px;
+          padding: 14px;
+          padding-inline-end: 44px;
           min-height: 48px;
+          overflow-wrap: anywhere;
           background: #fff;
           color: var(--primary-text-color, #000);
           border: 2px solid var(--tangy-rank-border-color, #A7A9AC);
