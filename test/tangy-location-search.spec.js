@@ -76,6 +76,15 @@ suite('tangy-location: search over every shown level, and metadata templates', (
     assert.isUndefined(window.__locPwned)
   })
 
+  test('show-meta-data template fills ${field} without the node. prefix', async () => {
+    const el = await mount({ 'location-src': TWO, 'show-meta-data': '' },
+      'Code: ${id} Name: ${label} Lat: ${latitude} Old: ${node.level}')
+    await pick(el, 'county', 'county1')
+    await pick(el, 'school', 'school1')
+    const shown = $$(el, '#metadata').map(text).join(' ')
+    assert.include(shown, 'Code: school1 Name: School 1 Lat: 44.4 Old: school')
+  })
+
   test('show-meta-data without a template escapes the place fields', async () => {
     const list = src({ locationsLevels: ['county'], locations: byId({ ...node('c1', 'C1'), note: '<img src=x>' }) })
     const el = await mount({ 'location-src': list, 'show-meta-data': '' })

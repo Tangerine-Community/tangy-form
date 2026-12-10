@@ -717,7 +717,7 @@ class TangyLocation extends TangyInputBase {
   }
 
   /**
-   * Markup for a place's metadata: its fields, or the element's template with ${node.field} filled in. Runs no code.
+   * Markup for a place's metadata: its fields, or the element's template with ${field} or ${node.field} filled in. Runs no code.
    * @param {string} id the place's id
    * @returns {string} escaped markup
    */
@@ -726,7 +726,7 @@ class TangyLocation extends TangyInputBase {
     if (!node) return ''
     if (this._template && this._template.trim()) {
       return this._template
-        .replace(/\$\{\s*node\.(\w+)\s*\}/g, (match, key) => escapeHtml(node[key]))
+        .replace(/\$\{\s*(?:node\.)?(\w+)\s*\}/g, (match, key) => escapeHtml(node[key]))
         .replace(/\$\{[^}]*\}/g, '')
     }
     return Object.keys(node)
