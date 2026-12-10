@@ -80,9 +80,11 @@ const DEFAULTS = {
 const RealMediaRecorder = window.MediaRecorder;
 const realGetUserMedia = navigator.mediaDevices.getUserMedia;
 let recorderOptions;
+const audioContexts = [];
 
 function fakeMicrophone() {
   const ctx = new AudioContext();
+  audioContexts.push(ctx);
   const oscillator = ctx.createOscillator();
   const destination = ctx.createMediaStreamDestination();
   oscillator.connect(destination);
@@ -142,6 +144,7 @@ suite('tangy-audio-recording', () => {
     Object.assign(TangyAudioRecording, DEFAULTS);
     navigator.mediaDevices.getUserMedia = realGetUserMedia;
     window.MediaRecorder = RealMediaRecorder;
+    audioContexts.splice(0).forEach((ctx) => ctx.close());
   });
 
   test('an answer saved while it recorded can be recorded again after a resume', async () => {
@@ -379,6 +382,36 @@ suite('tangy-audio-recording', () => {
       await new Promise((resolve) => setTimeout(resolve, 600));
       form.remove();
       assert.isAtLeast(Number(saved[saved.length - 1]) || 0, 0.5);
+    });
+
+    test('closing the form while the microphone is still being asked for records nothing', async () => {
+      let grant;
+      navigator.mediaDevices.getUserMedia = () => new Promise((resolve) => { grant = resolve; });
+      const form = openForm('BackgroundAudioFixture');
+      await waitFor(() => grant);
+      form.remove();
+      const stream = fakeMicrophone();
+      grant(stream);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(recorderOptions.length, 0, 'recorders started');
+      assert.isTrue(stream.getTracks().every((track) => track.readyState === 'ended'), 'microphone left on');
+    });
+
+    test('a form added to the page and removed at once, as the editor save check does, asks for no microphone', async () => {
+      let asks = 0;
+      navigator.mediaDevices.getUserMedia = async () => { asks++; return fakeMicrophone(); };
+      const container = document.createElement('div');
+      document.body.appendChild(container);
+      container.innerHTML = `<tangy-form id="check-form" title="Check">
+        <tangy-form-item id="item1" title="1">
+          <template><tangy-audio-recording name="bg1" background></tangy-audio-recording></template>
+        </tangy-form-item>
+      </tangy-form>`;
+      container.querySelector('tangy-form').getMeta();
+      container.remove();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.equal(asks, 0, 'microphone requests');
+      assert.equal(recorderOptions.length, 0, 'recorders started');
     });
 
     test('stops by itself at the background limit', async () => {

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Fix: `tangy-audio-recording[background]`: closing the form while the browser still asks for the microphone no longer starts a recording that runs on to its limit after the form is gone.
+
 New helpers for logic on repeatable groups (`tangy-input-groups`), usable in skip-if, show-if, disable-if, valid-if and the other logic hooks:
 - `groupIndex()` is the position of the copy the question is in, from 0 (-1 outside a group).
 - `groupCount('person')` is how many copies the group has.

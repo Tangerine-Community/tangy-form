@@ -438,6 +438,7 @@ export class TangyAudioRecording extends TangyInputBase {
         if (name !== this.name && !registry[name].finished) this._stopSession(registry[name]);
       });
       registry[this.name] = session;
+      this._listenForFormEnd(session);
     }
     this._session = session;
     this.isRecording = true;
@@ -514,7 +515,6 @@ export class TangyAudioRecording extends TangyInputBase {
     }, remainingSeconds * 1000);
 
     if (background) {
-      this._listenForFormEnd(session);
       showRecordingBadge(session);
       this._showBackground(session);
       return;
