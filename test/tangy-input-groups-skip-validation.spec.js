@@ -112,3 +112,64 @@ suite('tangy-input-groups: logic that reads another question in the same copy (e
     assert.isTrue(item.querySelector('[name="member.1.age"]').hasAttribute('invalid'))
   })
 })
+
+registerFixture('GroupHelpers', `
+<tangy-form id="group-helpers-form" title="Group helpers">
+  <tangy-form-item id="item1" title="1">
+    <tangy-input-groups name="person" label="Person" initial-count="2">
+      <tangy-input name="age" label="Age"></tangy-input>
+      <tangy-input name="first_note" label="Only in the first copy" show-if="groupIndex() === 0"></tangy-input>
+      <tangy-input name="code" label="Code" valid-if="input.value === 'c' + groupIndex()"></tangy-input>
+    </tangy-input-groups>
+    <tangy-input name="pair_note" label="Two people" show-if="groupCount('person') === 2"></tangy-input>
+    <tangy-input name="total" label="Total age" valid-if="Number(input.value) === groupValues('person', 'age').reduce((sum, age) => sum + Number(age), 0)"></tangy-input>
+  </tangy-form-item>
+</tangy-form>`)
+
+suite('tangy-input-groups: groupIndex, groupCount and groupValues helpers', () => {
+  installFixtureTeardown()
+  const set = async (item, name, value) => {
+    const input = item.querySelector(`[name="${name}"]`)
+    input.value = value
+    input.dispatchEvent(new CustomEvent('change', { bubbles: true }))
+    await frames()
+  }
+
+  test('groupIndex() in show-if is the position of the copy the question is in', async () => {
+    const item = await open('GroupHelpers')
+    await set(item, 'person.0.age', '1')
+    assert.isFalse(item.querySelector('[name="person.0.first_note"]').hasAttribute('skipped'))
+    assert.isTrue(item.querySelector('[name="person.1.first_note"]').hasAttribute('skipped'))
+  })
+
+  test('groupIndex() in valid-if is the position of the copy the question is in', async () => {
+    const item = await open('GroupHelpers')
+    await set(item, 'person.0.code', 'c0')
+    await set(item, 'person.1.code', 'c0')
+    item.validate()
+    assert.isFalse(item.querySelector('[name="person.0.code"]').hasAttribute('invalid'))
+    assert.isTrue(item.querySelector('[name="person.1.code"]').hasAttribute('invalid'))
+  })
+
+  test('groupCount() is the number of copies, and follows Add another', async () => {
+    const item = await open('GroupHelpers')
+    await set(item, 'person.0.age', '1')
+    assert.isFalse(item.querySelector('[name="pair_note"]').hasAttribute('skipped'))
+    item.querySelector('tangy-input-groups').newGroup()
+    await set(item, 'person.0.age', '2')
+    assert.isTrue(item.querySelector('[name="pair_note"]').hasAttribute('skipped'))
+  })
+
+  test('groupValues() lists one question from every copy, in copy order', async () => {
+    const item = await open('GroupHelpers')
+    await set(item, 'person.0.age', '30')
+    await set(item, 'person.1.age', '12')
+    await set(item, 'person.0.code', 'c0')
+    await set(item, 'person.1.code', 'c1')
+    await set(item, 'total', '42')
+    assert.isTrue(item.validate())
+    await set(item, 'total', '30')
+    assert.isFalse(item.validate())
+    assert.isTrue(item.querySelector('[name="total"]').hasAttribute('invalid'))
+  })
+})

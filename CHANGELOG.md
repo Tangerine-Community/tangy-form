@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+New helpers for logic on repeatable groups (`tangy-input-groups`), usable in skip-if, show-if, disable-if, valid-if and the other logic hooks:
+- `groupIndex()` is the position of the copy the question is in, from 0 (-1 outside a group).
+- `groupCount('person')` is how many copies the group has.
+- `groupValues('person', 'age')` lists `age` from every copy, in copy order, e.g. for a sum.
+
+`getValue` is unchanged. Migration: none needed. Forms that read another question of the same copy with the older workarounds keep working, for example `` getValue(`${context.split('.')[0]}.${context.split('.')[1]}.age`) `` or `getValue(context.replace(/[^.]*$/, 'age'))`. To move to the helpers, write `getValue('person.' + groupIndex() + '.age')`.
+
 Audio and video recordings free their memory: a new take or Delete releases the previous recording, video drops its pieces once the whole file is built, and Play reuses the saved recording instead of copying it. Closing or submitting a form saves a background recording's length up to that moment, not up to the last 5 s piece. `tangy-timed` keeps `startTime` for when its grid starts: `record-response-times` no longer stamps it when the grid is only shown. The repeatable group's Add another row is indented on the reading side in right-to-left forms.
 
 `tangy-audio-recording[background]`: starts when its section first opens, not when the form opens. When a later section's background input starts, the running one stops and its file is delivered, so only one recording runs at a time. Going back to an earlier section does not record it again; a resumed form records the next part of the last one started.

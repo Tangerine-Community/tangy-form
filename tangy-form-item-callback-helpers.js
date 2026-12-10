@@ -61,6 +61,42 @@ export class TangyFormItemHelpers {
     return value
   }
 
+  /**
+   * Position of the group copy a question is in, from its name, e.g. person.2.age is 2.
+   * @param {string} context the name of the question whose logic is running
+   * @returns {number} the copy position from 0, or -1 outside a group
+   */
+  groupIndex(context) {
+    const match = /^[^.]+\.(\d+)\./.exec(context || '')
+    return match ? Number(match[1]) : -1
+  }
+
+  /**
+   * @param {string} groupName the name of a tangy-input-groups
+   * @returns {number} how many copies the group has
+   */
+  groupCount(groupName) {
+    return this._groupKeys(groupName).length
+  }
+
+  /**
+   * @param {string} groupName the name of a tangy-input-groups
+   * @param {string} name the question's name inside the group, e.g. age
+   * @returns {Array} the question's value from every copy, in copy order
+   */
+  groupValues(groupName, name) {
+    return this._groupKeys(groupName).map(key => this.getValue(`${key}.${name}`))
+  }
+
+  _groupKeys(groupName) {
+    let group = this.inputs.find(input => input.name === groupName)
+    if (!group) {
+      const inputs = this.element.store.getState().items.reduce((all, item) => [...all, ...item.inputs], [])
+      group = inputs.find(input => input.name === groupName)
+    }
+    return group && Array.isArray(group.value) ? group.value : []
+  }
+
   getValueAsMoment(name) {
     let value = ''
     let foundInput = undefined
