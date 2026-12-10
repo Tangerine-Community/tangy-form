@@ -726,7 +726,8 @@ class TangyLocation extends TangyInputBase {
     if (!node) return ''
     if (this._template && this._template.trim()) {
       return this._template
-        .replace(/\$\{\s*(?:node\.)?(\w+)\s*\}/g, (match, key) => escapeHtml(node[key]))
+        .replace(/\$\{\s*(?:node\.)?(\w+)\s*\}/g, (match, key) =>
+          Object.prototype.hasOwnProperty.call(node, key) && key !== 'parent' && key !== 'children' ? escapeHtml(node[key]) : '')
         .replace(/\$\{[^}]*\}/g, '')
     }
     return Object.keys(node)
