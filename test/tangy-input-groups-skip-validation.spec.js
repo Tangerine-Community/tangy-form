@@ -71,3 +71,44 @@ suite('tangy-input-groups: a required question inside a group that is skipped or
     assert.isFalse(item.validate())
   })
 })
+
+registerFixture('GroupSiblingLogic', `
+<tangy-form id="sibling-form" title="Siblings">
+  <tangy-form-item id="item1" title="1">
+    <tangy-input-groups name="member" label="Member" initial-count="2">
+      <tangy-input name="has_job" label="Has a job?"></tangy-input>
+      <tangy-input name="employer" label="Employer" show-if="getValue(context.replace(/[^.]*$/, 'has_job')) === 'yes'"></tangy-input>
+      <tangy-input name="max_age" label="Max"></tangy-input>
+      <tangy-input name="age" label="Age" valid-if="Number(input.value) <= Number(getValue(input.name.replace(/[^.]*$/, 'max_age')))"></tangy-input>
+    </tangy-input-groups>
+  </tangy-form-item>
+</tangy-form>`)
+
+suite('tangy-input-groups: logic that reads another question in the same copy (editor hint)', () => {
+  installFixtureTeardown()
+  const set = async (item, name, value) => {
+    const input = item.querySelector(`[name="${name}"]`)
+    input.value = value
+    input.dispatchEvent(new CustomEvent('change', { bubbles: true }))
+    await frames()
+  }
+
+  test('show-if with context shows the question only in the copy whose answer matches', async () => {
+    const item = await open('GroupSiblingLogic')
+    await set(item, 'member.0.has_job', 'yes')
+    await set(item, 'member.1.has_job', 'no')
+    assert.isFalse(item.querySelector('[name="member.0.employer"]').hasAttribute('skipped'))
+    assert.isTrue(item.querySelector('[name="member.1.employer"]').hasAttribute('skipped'))
+  })
+
+  test('valid-if with input.name compares against the same copy only', async () => {
+    const item = await open('GroupSiblingLogic')
+    await set(item, 'member.0.max_age', '10')
+    await set(item, 'member.0.age', '5')
+    await set(item, 'member.1.max_age', '3')
+    await set(item, 'member.1.age', '5')
+    assert.isFalse(item.validate())
+    assert.isFalse(item.querySelector('[name="member.0.age"]').hasAttribute('invalid'))
+    assert.isTrue(item.querySelector('[name="member.1.age"]').hasAttribute('invalid'))
+  })
+})

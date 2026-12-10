@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+Audio and video recordings free their memory: a new take or Delete releases the previous recording, video drops its pieces once the whole file is built, and Play reuses the saved recording instead of copying it. Closing or submitting a form saves a background recording's length up to that moment, not up to the last 5 s piece. `tangy-timed` keeps `startTime` for when its grid starts: `record-response-times` no longer stamps it when the grid is only shown. The repeatable group's Add another row is indented on the reading side in right-to-left forms.
+
 `tangy-audio-recording[background]`: starts when its section first opens, not when the form opens. When a later section's background input starts, the running one stops and its file is delivered, so only one recording runs at a time. Going back to an earlier section does not record it again; a resumed form records the next part of the last one started.
 
 `tangy-input-groups`: removing a copy renumbers the ones after it (answers move with their person), asks first when the copy has answers, and is off while only one copy is left. `max-count` is enforced: Add turns off with "Maximum reached" and a visible "N of M" count (the count alone without `max-count`). Each copy is titled "Label N" from 1. Add after a resumed response with gaps uses the next free key. Confirms go to the host's `window.tangyDialog` when it provides one (`util/tangy-dialog.js`). Saved shape unchanged.

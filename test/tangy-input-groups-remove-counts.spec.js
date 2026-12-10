@@ -175,3 +175,17 @@ suite('tangy-input-groups in a tangy-form', () => {
     assert.deepEqual(names(groups), ['person.0', 'person.2', 'person.3'])
   })
 })
+
+suite('tangy-input-groups: reading direction', () => {
+  teardown(() => { mounted.forEach((el) => el.remove()); mounted = [] })
+
+  test('the Add another row is indented on the reading side, left to right and right to left', async () => {
+    const ltr = await mount()
+    assert.equal(getComputedStyle(ltr.shadowRoot.querySelector('.actions')).marginLeft, '15px')
+    const rtl = await mount()
+    rtl.setAttribute('dir', 'rtl')
+    const actions = getComputedStyle(rtl.shadowRoot.querySelector('.actions'))
+    assert.equal(actions.marginRight, '15px')
+    assert.equal(actions.marginLeft, '0px')
+  })
+})

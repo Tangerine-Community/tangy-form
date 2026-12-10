@@ -475,7 +475,7 @@ export class TangyAudioRecording extends TangyInputBase {
       // An answer from the start: the response is saved complete before the last part stops, and
       // exports link a file only for an answered input. The finished part replaces it.
       if (!this.value) {
-        this._emptyAnswer = URL.createObjectURL(new Blob([], { type: 'audio/webm' }));
+        this._emptyAnswer = this._ownObjectUrl(new Blob([], { type: 'audio/webm' }));
         this.value = this._emptyAnswer;
       }
       this._saveToForm(session);
@@ -564,7 +564,7 @@ export class TangyAudioRecording extends TangyInputBase {
     this.durationSeconds = Math.floor((Date.now() - session.startTime) / 1000);
     if (session.part) this.recordedSeconds = session.previousSeconds + (Date.now() - session.startTime) / 1000;
     this.audioBlob = blob;
-    this.value = URL.createObjectURL(blob);
+    this.value = this._ownObjectUrl(blob);
     this._recordResponseTime();
     this._emit("TANGY_MEDIA_UPDATE", session.part ? { part: session.part } : {});
     if (session.part) this._saveToForm(session);
@@ -695,7 +695,13 @@ export class TangyAudioRecording extends TangyInputBase {
   _listenForFormEnd(session) {
     const form = this._form;
     if (!form) return;
-    const stop = () => this._stopSession(session);
+    const stop = () => {
+      if (session.recorder && session.recorder.state !== "inactive") {
+        session.owner.recordedSeconds = session.previousSeconds + (Date.now() - session.startTime) / 1000;
+        session.owner._saveToForm(session);
+      }
+      this._stopSession(session);
+    };
     form.addEventListener('tangy-form-complete', stop);
     form.addEventListener('TANGY_FORM_DISCONNECTED', stop);
     session.removeFormListeners = () => {
@@ -742,8 +748,20 @@ export class TangyAudioRecording extends TangyInputBase {
     return !!(live && !live.finished && !live.cancelled);
   }
 
+  /**
+   * Makes a blob URL for this input and releases the one it made before.
+   * @param {Blob|null} blob the new recording, or null to only release
+   * @returns {string} the new URL, or '' for null
+   */
+  _ownObjectUrl(blob) {
+    if (this._objectUrl) URL.revokeObjectURL(this._objectUrl);
+    this._objectUrl = blob ? URL.createObjectURL(blob) : null;
+    return this._objectUrl || "";
+  }
+
   deleteRecording() {
     if (this._sessionRunning()) return;
+    this._ownObjectUrl(null);
     this.isPlaying = false;
     this.audioBlob = null;
     this.audioChunks = [];

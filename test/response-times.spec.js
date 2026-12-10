@@ -8,6 +8,7 @@ import '../input/tangy-keyboard-input.js'
 import '../input/tangy-signature.js'
 import '../input/tangy-consent.js'
 import '../input/tangy-eftouch.js'
+import '../input/tangy-timed.js'
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
 const TIMES = ['startTime', 'firstSelectionTime', 'selectionTime']
@@ -110,6 +111,15 @@ suite('response times', () => {
     const input = host.querySelector('tangy-eftouch')
     input.dispatchEvent(new Event('change'))
     for (const key of TIMES) assert.notProperty(input.getProps(), key)
+  })
+
+  test('tangy-timed keeps startTime for when its grid starts, not when it is shown', async () => {
+    host = await mount('<tangy-timed name="g" duration="60"><option value="a">a</option><option value="b">b</option></tangy-timed>')
+    const input = host.querySelector('tangy-timed')
+    await wait(300)
+    input.dispatchEvent(new Event('change'))
+    assert.notOk(input.startTime, 'shown but not started')
+    assert.notOk(input.getProps().firstSelectionTime)
   })
 
   test('an event bubbling up from a child does not stamp the group', async () => {

@@ -248,6 +248,7 @@ class TangyTimed extends TangyInputBase {
   }
 
   static get is() { return 'tangy-timed'; }
+  static get ownResponseTimes() { return true }
   static get properties() {
     return {
       name: {

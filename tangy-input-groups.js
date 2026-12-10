@@ -91,7 +91,7 @@ export class TangyInputGroups extends PolymerElement {
         <slot></slot>
       </div>
       <style>
-        .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-left: 15px; }
+        .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-inline-start: 15px; }
         #count { font-weight: 600; color: #6D6E71; }
         #limit { color: #6D6E71; }
       </style>

@@ -305,6 +305,7 @@ export class TangyVideoCapture extends TangyInputBase {
             this.$.gum.classList.remove('recording-stopped')
             this.$.gum.classList.add('recording-active')
             this.$.record.innerHTML = '<iron-icon icon="av:stop"></iron-icon> Stop'
+            this._freeRecording();
             this.recordedBlobs = [];
             this.chunkIndex = 0;
             const mimeType = this.codec
@@ -331,10 +332,10 @@ export class TangyVideoCapture extends TangyInputBase {
                 clearTimeout(this.maxTimer);
                 this.recording = false;
                 const blob = new Blob(this.recordedBlobs, {type: 'video/webm'});
-                const url = URL.createObjectURL(blob);
-                this.value = url
+                this.recordedBlobs = [];
+                this._objectUrl = URL.createObjectURL(blob);
+                this.value = this._objectUrl
                 this._recordResponseTime()
-                console.log('Recorded Blobs: ', this.recordedBlobs);
                 this._emit('TANGY_MEDIA_UPDATE', {})
                 this.$.gum.classList.remove('recording-active')
                 this.$.gum.classList.add('recording-stopped')
@@ -425,11 +426,9 @@ export class TangyVideoCapture extends TangyInputBase {
             this.shadowRoot.querySelector('#gum').style.display = 'none'
             this.shadowRoot.querySelector('#recorded').style.display = 'block'
             this.$.recorded.classList.add('playback')
-            const mimeType = this.codec
-            const superBuffer = new Blob(this.recordedBlobs, {type: mimeType});
             this.recordedVideo.src = null;
             this.recordedVideo.srcObject = null;
-            this.recordedVideo.src = window.URL.createObjectURL(superBuffer);
+            this.recordedVideo.src = this.value;
             this.recordedVideo.controls = true;
             this.recordedVideo.play();
             this.disableButtons(["#play"]);
@@ -501,6 +500,12 @@ export class TangyVideoCapture extends TangyInputBase {
         ids.forEach((id) =>
             this.shadowRoot.querySelector(id).removeAttribute('disabled')
         )
+    }
+
+    /** Releases the last recording this input made, so a new take does not hold the old one in memory. */
+    _freeRecording() {
+        if (this._objectUrl) URL.revokeObjectURL(this._objectUrl)
+        this._objectUrl = null
     }
 
     clearVideo() {

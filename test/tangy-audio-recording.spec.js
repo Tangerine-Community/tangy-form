@@ -274,6 +274,28 @@ suite('tangy-audio-recording', () => {
     assert.equal(input.audioBlob.size, secondTotal);
   });
 
+  test('Delete frees the recording, and the next one is kept', async () => {
+    const form = openForm('AudioFixture');
+    const input = form.querySelector('[name=audio1]');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    const freed = async (url) => { try { await fetch(url); return false } catch (e) { return true } };
+    input.startRecording();
+    await waitFor(() => chunks.length >= 1);
+    input.stopRecording();
+    await waitFor(() => updates.length === 1);
+    const first = input.value;
+    input.deleteRecording();
+    assert.isTrue(await freed(first), 'Delete keeps the recording in memory');
+    chunks.length = 0;
+    input.startRecording();
+    await waitFor(() => chunks.length >= 1);
+    input.stopRecording();
+    await waitFor(() => updates.length === 2);
+    assert.notEqual(input.value, first);
+    assert.isFalse(await freed(input.value));
+  });
+
   test('leaving the section while recording still delivers the recording to the form', async () => {
     const form = openForm('AudioFixture');
     const input = form.querySelector('[name=audio1]');
@@ -342,6 +364,21 @@ suite('tangy-audio-recording', () => {
       form.remove();
       await waitFor(() => updates.length === 1);
       assert.isAbove(updates[0].detail.value.audioBlob.size, 0);
+    });
+
+    test('closing the form saves the recorded length up to the close, not the last 5 s piece', async () => {
+      TangyAudioRecording.TIMESLICE_MS = 5000;
+      const form = openForm('BackgroundAudioFixture');
+      const input = form.querySelector('[name=bg1]');
+      await waitFor(() => input.isRecording);
+      const saved = [];
+      form.addEventListener('TANGY_FORM_UPDATE', () => {
+        const item = form.store.getState().items.find((i) => (i.inputs || []).some((x) => x.name === 'bg1'));
+        saved.push(item.inputs.find((x) => x.name === 'bg1').recordedSeconds);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      form.remove();
+      assert.isAtLeast(Number(saved[saved.length - 1]) || 0, 0.5);
     });
 
     test('stops by itself at the background limit', async () => {

@@ -97,12 +97,9 @@ suite('every input in every validation state', () => {
         assert.isTrue(form.querySelector('#p2').open, 'moved to the next page')
         const saved = form.response.items.find(i => i.id === 'p1').inputs.find(i => i.name === 'q')
         assert.exists(saved, 'input saved in the response')
-        if (type.ownTimes) {
-          assert.deepInclude(saved.value, { selection: answered.selection })
-        } else {
-          assert.deepEqual(saved.value, answered)
-          assert.isAbove(saved.startTime, 0, 'startTime saved')
-        }
+        if (type.timesInValue) assert.deepInclude(saved.value, { selection: answered.selection })
+        else assert.deepEqual(saved.value, answered)
+        if (!type.ownTimes) assert.isAbove(saved.startTime, 0, 'startTime saved')
       })
     })
   }

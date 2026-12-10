@@ -216,6 +216,38 @@ suite('tangy-video-capture', () => {
     assert.equal(chunks[0].detail.index, 0);
   });
 
+  test('a second recording frees the first one, and no pieces stay held after a stop', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    input.stopRecording();
+    await waitFor(() => updates.length === 1);
+    const first = input.value;
+    assert.lengthOf(input.recordedBlobs, 0);
+    input.startRecording();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    input.stopRecording();
+    await waitFor(() => updates.length === 2);
+    assert.notEqual(input.value, first);
+    let freed = false;
+    await fetch(first).catch(() => { freed = true; });
+    assert.isTrue(freed, 'the first recording is still held in memory');
+    assert.isAbove((await (await fetch(input.value)).blob()).size, 0);
+  });
+
+  test('Play shows the saved recording without making another copy', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    input.stopRecording();
+    await waitFor(() => updates.length === 1);
+    input.shadowRoot.querySelector('#play').removeAttribute('disabled');
+    input.shadowRoot.querySelector('#play').click();
+    assert.equal(input.recordedVideo.src, input.value);
+  });
+
   test('stops by itself at the max length', async () => {
     const { form, input } = await openVideo('VideoShortFixture');
     const updates = collect(form, 'TANGY_MEDIA_UPDATE');
