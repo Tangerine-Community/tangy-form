@@ -1,10 +1,6 @@
-// tangy-audio-recording: crash-safe Opus recording.
-// - The recorder hands over a piece every TIMESLICE_MS (TANGY_MEDIA_CHUNK) so the app can save it as it goes.
-// - TANGY_MEDIA_UPDATE bubbles to the form, where the Tangerine player listens; before, it never reached it.
-// - `max-duration` (seconds) picks the tier: 5, 15, 30 or 60 min. A longer limit means a lower bitrate, so the file
-//   never grows past the tier's size. Default 5 min; 60 min for background. The recording stops at the limit.
-// - A resumed background form records a new part (part 2, 3, ...); the limit counts all parts together.
-// - `background` records the whole form: it survives section changes and stops on submit or when the form closes.
+// tangy-audio-recording: pieces (TANGY_MEDIA_CHUNK), the file (TANGY_MEDIA_UPDATE), max-duration tiers,
+// and background recording: starts when its section first opens, hands over to the next background
+// input, stops on submit or close; a resume records the next part of the last one started.
 import { fixture, registerFixture, installFixtureTeardown, assert } from './karma-fixture.js';
 import '../tangy-form.js';
 import { TangyAudioRecording } from '../input/tangy-audio-recording.js';
@@ -49,6 +45,20 @@ registerFixture('BackgroundLaterFixture', `
   </tangy-form-item>
   <tangy-form-item id="item2" title="2">
     <tangy-audio-recording name="bg1" background></tangy-audio-recording>
+  </tangy-form-item>
+</tangy-form>
+`);
+
+registerFixture('BackgroundEverySectionFixture', `
+<tangy-form id="bg-every-form" title="One background recording per section">
+  <tangy-form-item id="item1" title="1">
+    <tangy-audio-recording name="bg1" background></tangy-audio-recording>
+  </tangy-form-item>
+  <tangy-form-item id="item2" title="2">
+    <tangy-audio-recording name="bg2" background></tangy-audio-recording>
+  </tangy-form-item>
+  <tangy-form-item id="item3" title="3">
+    <tangy-audio-recording name="bg3" background></tangy-audio-recording>
   </tangy-form-item>
 </tangy-form>
 `);
@@ -98,6 +108,13 @@ function openForm(name) {
   form.newResponse();
   form.querySelector('#item1').shadowRoot.querySelector('dom-if').render();
   return form;
+}
+
+// Opens a later section the way the form's Next does, so its inputs render.
+function openSection(form, itemId) {
+  const item = form.querySelector(`#${itemId}`);
+  item.open = true;
+  item.shadowRoot.querySelector('dom-if').render();
 }
 
 function collect(element, name) {
@@ -402,9 +419,12 @@ suite('tangy-audio-recording', () => {
       assert.equal(input.$.audioPlayback.getAttribute('src'), 'blob:https://example.test/finished');
     });
 
-    test('a form opened on another section still records the background input', async () => {
+    test('a background input in a later section waits until that section opens', async () => {
       const form = openForm('BackgroundLaterFixture');
       const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      assert.equal(recorderOptions.length, 0, 'nothing records on the first section');
+      openSection(form, 'item2');
       await waitFor(() => chunks.length >= 1);
       assert.equal(chunks[0].detail.part, 1);
       assert.equal(chunks[0].detail.value.name, 'bg1');
@@ -441,6 +461,63 @@ suite('tangy-audio-recording', () => {
       resumeLater(form, { recordingPart: 1, recordedSeconds: 10 }, true);
       await new Promise((resolve) => setTimeout(resolve, 400));
       assert.equal(recorderOptions.length, 0);
+    });
+
+    test('one background input per section: each starts when its section opens and stops the one before', async () => {
+      const form = openForm('BackgroundEverySectionFixture');
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+      const names = () => new Set(chunks.map(chunk => chunk.detail.value.name));
+      const delivered = () => updates.map(update => update.detail.value.name);
+      await waitFor(() => names().size === 1);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.sameMembers([...names()], ['bg1'], 'only the first section records');
+      openSection(form, 'item2');
+      await waitFor(() => delivered().includes('bg1') && names().has('bg2'));
+      openSection(form, 'item3');
+      await waitFor(() => delivered().includes('bg2') && names().has('bg3'));
+      assert.sameMembers(delivered(), ['bg1', 'bg2'], 'bg3 still records');
+      assert.isTrue(chunks.find(chunk => chunk.detail.value.name === 'bg3').detail.value.isRecording);
+      assert.equal(document.querySelectorAll('.tangy-recording-badge').length, 1, 'one badge');
+      ['bg1', 'bg2', 'bg3'].forEach((name, i) => assert.strictEqual(savedInput(form, i, name).recordingPart, 1));
+      form.dispatchEvent(new CustomEvent('tangy-form-complete'));
+      await waitFor(() => updates.length === 3);
+      assert.deepEqual(delivered(), ['bg1', 'bg2', 'bg3']);
+      updates.forEach(update => assert.isAbove(update.detail.value.audioBlob.size, 0));
+      assert.equal(recorderOptions.length, 3);
+    });
+
+    test('going back to a section whose recording was handed over does not record it again', async () => {
+      const form = openForm('BackgroundEverySectionFixture');
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+      await waitFor(() => chunks.length >= 1);
+      openSection(form, 'item2');
+      await waitFor(() => updates.length === 1);
+      const item1 = form.querySelector('#item1');
+      const bg1 = form.querySelector('[name=bg1]');
+      bg1.remove();
+      item1.appendChild(bg1);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      assert.equal(recorderOptions.length, 2);
+      assert.isFalse(bg1.isRecording);
+      assert.isTrue(chunks.find(chunk => chunk.detail.value.name === 'bg2').detail.value.isRecording);
+    });
+
+    test('a resumed form records the next part of the last recording only', async () => {
+      const form = fixture('BackgroundEverySectionFixture');
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      const items = [...form.querySelectorAll('tangy-form-item')].map(item => item.getProps());
+      items[0].inputs = [{ name: 'bg1', tagName: 'TANGY-AUDIO-RECORDING', recordingPart: 1, recordedSeconds: 20 }];
+      items[1].inputs = [{ name: 'bg2', tagName: 'TANGY-AUDIO-RECORDING', recordingPart: 1, recordedSeconds: 10 }];
+      form.response = { _id: 'resp-2', collection: 'TangyFormResponse', form: { ...form.getProps(), complete: false }, items, complete: false };
+      await waitFor(() => chunks.length >= 1);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      assert.sameMembers([...new Set(chunks.map(chunk => chunk.detail.value.name))], ['bg2']);
+      assert.equal(chunks[0].detail.part, 2);
+      openSection(form, 'item1');
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      assert.equal(recorderOptions.length, 1, 'bg1 is not recorded again');
     });
   });
 });

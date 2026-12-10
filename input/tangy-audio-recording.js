@@ -13,22 +13,9 @@ import { recordingTier, DEFAULT_MAX_SECONDS, BACKGROUND_MAX_SECONDS } from '../u
 import { showRecordingBadge, hideRecordingBadge } from '../util/recording-badge.js';
 
 /**
- * Records Opus audio (audio/webm) with the browser's MediaRecorder.
- *
- * Crash safety: the recorder hands over a piece every TIMESLICE_MS. Each piece is sent as a
- * bubbling TANGY_MEDIA_CHUNK event ({value: input, index, data}) so the app can save it at once;
- * a crash loses at most the last piece. The whole recording is sent as TANGY_MEDIA_UPDATE when
- * the recording stops. Both events reach the tangy-form even when the input has left the page.
- *
- * `max-duration` (seconds) sets the limit and the quality tier (util/recording-tiers.js): 5, 15,
- * 30 or 60 min, rounded up, never past 60 min. The recording stops by itself at the limit.
- * Default 5 min; 60 min for background.
- *
- * `background`: records the whole form. It starts when the form opens, even on a section that does
- * not hold the input, keeps running across sections, and stops when the form is submitted, when the
- * form is closed, or at the limit. A resumed form records the next part (`recordingPart` 2, 3, ...;
- * events carry `part`), and the limit counts every part (`recordedSeconds`). Both, and an answer,
- * are written into the response while it records, so a resume and the exports see them.
+ * Records Opus audio (audio/webm), sending each piece as TANGY_MEDIA_CHUNK and the file as TANGY_MEDIA_UPDATE.
+ * `max-duration` sets the limit and quality tier. `background` starts when its section first opens,
+ * runs across sections, and stops at the next background input, on submit or close, or at the limit.
  */
 export class TangyAudioRecording extends TangyInputBase {
   static get template() {
@@ -446,7 +433,12 @@ export class TangyAudioRecording extends TangyInputBase {
     const registry = background && this._form ? (this._form._tangyAudioSessions = this._form._tangyAudioSessions || {}) : null;
     // Reserve the slot before the microphone prompt so a second connect joins instead of starting again.
     const session = { owner: this, chunks: [], index: 0, finished: false, cancelled: false };
-    if (registry) registry[this.name] = session;
+    if (registry) {
+      Object.keys(registry).forEach(name => {
+        if (name !== this.name && !registry[name].finished) this._stopSession(registry[name]);
+      });
+      registry[this.name] = session;
+    }
     this._session = session;
     this.isRecording = true;
 
@@ -630,13 +622,14 @@ export class TangyAudioRecording extends TangyInputBase {
     const state = form.store.getState();
     if (!state || state.complete) return;
     const registry = form._tangyAudioSessions || {};
+    const latest = TangyAudioRecording._startedNames(form).pop();
     let host = null;
     form.querySelectorAll('tangy-form-item').forEach(item => {
       const holder = document.createElement('template');
       holder.innerHTML = item.template || '';
       holder.content.querySelectorAll('tangy-audio-recording[background]').forEach(source => {
         const name = source.getAttribute('name');
-        if (!name || registry[name]) return;
+        if (!name || registry[name] || name !== latest) return;
         const savedItem = state.items.find(i => i.id === item.id);
         const saved = ((savedItem && savedItem.inputs) || []).find(i => i.name === name);
         if (!host) {
@@ -657,12 +650,31 @@ export class TangyAudioRecording extends TangyInputBase {
     });
   }
 
+  /**
+   * Names of the background inputs the response says have recorded, in section order.
+   * @param {HTMLElement} form the tangy-form
+   * @returns {string[]}
+   */
+  static _startedNames(form) {
+    const state = form && form.store && form.store.getState();
+    const names = [];
+    ((state && state.items) || []).forEach(item => (item.inputs || []).forEach(input => {
+      if (input.tagName === 'TANGY-AUDIO-RECORDING' && Number(input.recordingPart) > 0) names.push(input.name);
+    }));
+    return names;
+  }
+
   _joinOrStartBackground() {
     const registry = this._form && this._form._tangyAudioSessions;
     const session = registry && registry[this.name];
     const state = this._form && this._form.store && this._form.store.getState();
     if (!session && state && state.complete) return;
     if (!session) {
+      const started = TangyAudioRecording._startedNames(this._form);
+      if (started.includes(this.name) && started[started.length - 1] !== this.name) {
+        this._show({ 'recording-time': true });
+        return;
+      }
       this.startRecording();
       return;
     }

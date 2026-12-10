@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+`tangy-audio-recording[background]`: starts when its section first opens, not when the form opens. When a later section's background input starts, the running one stops and its file is delivered, so only one recording runs at a time. Going back to an earlier section does not record it again; a resumed form records the next part of the last one started.
+
 `tangy-input-groups`: removing a copy renumbers the ones after it (answers move with their person), asks first when the copy has answers, and is off while only one copy is left. `max-count` is enforced: Add turns off with "Maximum reached" and a visible "N of M" count (the count alone without `max-count`). Each copy is titled "Label N" from 1. Add after a resumed response with gaps uses the next free key. Confirms go to the host's `window.tangyDialog` when it provides one (`util/tangy-dialog.js`). Saved shape unchanged.
 
 New input `tangy-rank`: the user taps the options in order of preference. Each tap shows the next rank as a number in the option's top-right corner; tapping a ranked option removes its rank and moves the later ranks down. Options stay in place. The default instruction is "Tap the items in order of preference" (`hint-text` replaces it). Value is `[{name, value}]` per option, `value` the rank as a string or `''`, so exports give one column per option holding its rank. `required` alone needs every option ranked; `at-least="N"` needs N ranked; `at-most="N"` stops new ranks after N (with `required`, at least one). Registered in `index.js`.
