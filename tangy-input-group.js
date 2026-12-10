@@ -22,6 +22,8 @@ export class TangyInputGroup extends PolymerElement {
       position: relative;
     }
     paper-card { width: 100%; }
+    #title { display: block; font-weight: 700; font-size: 18px; color: #000000; padding: 12px 16px 0; }
+    #title:empty { display: none; }
     paper-fab {
       position: absolute;
       top: -15px;
@@ -31,9 +33,10 @@ export class TangyInputGroup extends PolymerElement {
     }
     </style>
     <paper-card id="content">
+      <span id="title"></span>
       <slot></slot>
     </paper-card>
-    <paper-fab mini icon="close" id="remove" on-click="remove"></paper-fab>
+    <paper-fab mini icon="close" id="remove" on-click="remove" hidden></paper-fab>
     `
   }
 
@@ -83,6 +86,21 @@ export class TangyInputGroup extends PolymerElement {
 
   connectedCallback () {
     super.connectedCallback()
+    this.$.title.textContent = this.heading
+    this.$.remove.hidden = !this.canRemove
+  }
+
+  // Set by tangy-input-groups; plain fields so they stay out of getProps().
+  get heading() { return this._heading || '' }
+  set heading(text) {
+    this._heading = text
+    if (this.$) this.$.title.textContent = text
+  }
+
+  get canRemove() { return !!this._canRemove }
+  set canRemove(on) {
+    this._canRemove = on
+    if (this.$) this.$.remove.hidden = !on
   }
 
   get value() {

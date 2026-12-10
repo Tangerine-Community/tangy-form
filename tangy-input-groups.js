@@ -4,6 +4,13 @@ import '@polymer/paper-checkbox/paper-checkbox.js'
 import './style/tangy-common-styles.js'
 import './style/tangy-element-styles.js'
 import './tangy-input-group.js'
+import { t } from './util/t.js'
+import { tangyConfirm } from './util/tangy-dialog.js'
+
+// True when an input value holds an answer (strings, numbers, option lists, nested values).
+const filled = (v) => Array.isArray(v) ? v.some((x) => (x && typeof x === 'object' ? filled(x.value) : filled(x)))
+  : v !== undefined && v !== null && v !== '' && v !== false
+
 // https://stackoverflow.com/a/2117523/10139471
 function uuid() {
   return ([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g, c =>
@@ -83,7 +90,16 @@ export class TangyInputGroups extends PolymerElement {
       <div id="groups">
         <slot></slot>
       </div>
-      <paper-button on-click="newGroup" style="margin-left: 15px; background: var(--accent-color); color: var(--accent-text-color);" raised class="add-another"><iron-icon icon="add-circle"></iron-icon>ADD ANOTHER</paper-button>
+      <style>
+        .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin-left: 15px; }
+        #count { font-weight: 600; color: #6D6E71; }
+        #limit { color: #6D6E71; }
+      </style>
+      <div class="actions">
+        <paper-button on-click="newGroup" style="background: var(--accent-color); color: var(--accent-text-color);" raised class="add-another"><iron-icon icon="add-circle"></iron-icon>ADD ANOTHER</paper-button>
+        <span id="count"></span>
+        <span id="limit" role="status"></span>
+      </div>
     `
   }
 
@@ -100,7 +116,7 @@ export class TangyInputGroups extends PolymerElement {
       const inputGroupEl = document.createElement('tangy-input-group')
       inputGroupEl.innerHTML = this._template
       inputGroupEl.setAttribute('name', key)
-      inputGroupEl.addEventListener('input-group-remove', event => this.removeGroup(event.target.name))
+      inputGroupEl.addEventListener('input-group-remove', () => this.removeGroup(inputGroupEl.getAttribute('name')))
       inputGroupEl.querySelectorAll('[name]').forEach(input => input.setAttribute('name', `${key}.${input.getAttribute('name')}`))
       this.appendChild(inputGroupEl)
       inputGroupEl.querySelectorAll('[name]').forEach(input => {
@@ -112,11 +128,51 @@ export class TangyInputGroups extends PolymerElement {
     keysToRemove.forEach(key => {
       this.removeChild(this.querySelector(`[name="${key}"]`))
     })
+    this._showCounts()
     if (this.firstTimeSet) {
       this.dispatchEvent(new Event('change', { bubbles: true }))
     } else {
       this.firstTimeSet = true
     }
+  }
+
+  _copies() {
+    return [...this.children].filter(el => el.localName === 'tangy-input-group')
+  }
+
+  _index(key) {
+    return parseInt(key.slice(this.name.length + 1), 10)
+  }
+
+  _atMax() {
+    return this.value.length >= this.maxCount
+  }
+
+  /**
+   * Shows the count, the max-count limit and each copy's title, and turns Add and Remove on or off.
+   */
+  _showCounts() {
+    if (!this.shadowRoot) return
+    const full = this._atMax()
+    const limited = this.hasAttribute('max-count') && this.maxCount !== 999
+    this.shadowRoot.querySelector('#count').textContent = limited ? `${this.value.length} ${t('of')} ${this.maxCount}` : `${this.value.length}`
+    this.shadowRoot.querySelector('#limit').textContent = full ? t('Maximum reached') : ''
+    this.shadowRoot.querySelector('.add-another').disabled = full || this.disabled
+    const copies = this._copies()
+    copies.forEach((copy, i) => {
+      copy.heading = this.label ? `${this.label} ${i + 1}` : `${i + 1}`
+      copy.canRemove = copies.length > 1 && !this.disabled
+    })
+  }
+
+  _rename(copy, key) {
+    const old = copy.getAttribute('name')
+    if (old === key) return
+    copy.setAttribute('name', key)
+    copy.querySelectorAll('[name]').forEach(input => {
+      const name = input.getAttribute('name')
+      if (name.startsWith(`${old}.`)) input.setAttribute('name', `${key}.${name.slice(old.length + 1)}`)
+    })
   }
 
   get value() {
@@ -138,16 +194,33 @@ export class TangyInputGroups extends PolymerElement {
     }
   }
 
+  /**
+   * Adds a copy keyed one past the highest index, unless max-count is reached.
+   */
   newGroup() {
-    this.value = [...this.value, `${this.name}.${this.value.length}`]
+    if (this._atMax()) return
+    const next = Math.max(-1, ...this.value.map(key => this._index(key))) + 1
+    this.value = [...this.value, `${this.name}.${next}`]
   }
 
   appendGroup(groupProps) {
 
   }
 
-  removeGroup(groupName) {
-    this.value = this.value.filter(groupProps => groupProps !== groupName)
+  /**
+   * Removes a copy, asking first if it holds answers, then renumbers the rest 0..n-1. The last copy stays.
+   * @param {string} groupName the copy's key, e.g. person.1
+   * @returns {Promise<boolean>} whether the copy was removed
+   */
+  async removeGroup(groupName) {
+    const copy = this._copies().find(group => group.getAttribute('name') === groupName)
+    if (!copy || this.value.length <= 1) return false
+    const answered = [...copy.querySelectorAll('[name]')].some(input => filled(input.value))
+    if (answered && !(await tangyConfirm(t('Remove this entry and its answers?')))) return false
+    this.removeChild(copy)
+    this._copies().forEach((group, i) => this._rename(group, `${this.name}.${i}`))
+    this.value = this._copies().map(group => group.getAttribute('name'))
+    return true
   }
 
   validate() {
