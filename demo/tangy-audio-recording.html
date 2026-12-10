@@ -179,6 +179,37 @@
                 </script>
             </template>
         </demo-snippet>
+
+        <h3>Background recording demo</h3>
+        <demo-snippet>
+            <template>
+                <tangy-form id="background-form" title="Background recording">
+                    <tangy-form-item id="bg-item1" title="Section 1">
+                        <p>Recording starts by itself when this section opens. The Recording badge shows at the top, with no buttons.</p>
+                        <tangy-audio-recording name="bg_section1" background max-duration="600"></tangy-audio-recording>
+                        <tangy-input name="child_name" label="Child's name"></tangy-input>
+                    </tangy-form-item>
+                    <tangy-form-item id="bg-item2" title="Section 2">
+                        <p>The section 1 recording keeps running here. This section also has a normal recording with a Record button.</p>
+                        <tangy-audio-recording name="reading" label="Read the sentence aloud"></tangy-audio-recording>
+                    </tangy-form-item>
+                    <tangy-form-item id="bg-item3" title="Section 3">
+                        <p>Opening this section stops the section 1 recording and starts this one. Submit stops it.</p>
+                        <tangy-audio-recording name="bg_section3" background></tangy-audio-recording>
+                    </tangy-form-item>
+                </tangy-form>
+                <script>
+                    const backgroundForm = document.querySelector('#background-form')
+                    backgroundForm.addEventListener('TANGY_MEDIA_UPDATE', event => {
+                        console.log('Recording finished:', event.detail.value.name, event.detail.part ? 'part ' + event.detail.part : '')
+                    })
+                    backgroundForm.addEventListener('submit', event => {
+                        event.preventDefault()
+                        console.log(event.target.response)
+                    })
+                </script>
+            </template>
+        </demo-snippet>
     </div>
 </body>
 

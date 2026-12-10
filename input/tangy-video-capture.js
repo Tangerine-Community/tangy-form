@@ -557,6 +557,10 @@ export class TangyVideoCapture extends TangyInputBase {
             }
             this.errorMsgElement.innerHTML = message;
         }
+        if (!this.isConnected) {
+            this.stopMediaTracks(stream);
+            return;
+        }
 
         try {
             this.handleSuccess(stream);

@@ -255,4 +255,44 @@ suite('tangy-video-capture', () => {
     await waitFor(() => updates.length === 1);
     assert.isFalse(input.recording);
   });
+
+  test('leaving the section while recording still delivers the video to the form', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    await waitFor(() => chunks.length >= 1);
+    input.remove();
+    await waitFor(() => updates.length === 1);
+    assert.equal(updates[0].detail.value.name, 'video1');
+    assert.isOk(updates[0].detail.value.value);
+  });
+
+  test('closing the section while the camera is still being asked for leaves the camera off', async () => {
+    let grant;
+    navigator.mediaDevices.getUserMedia = () => new Promise((resolve) => { grant = resolve; });
+    const form = fixture('VideoFixture');
+    form.newResponse();
+    form.querySelector('#item1').shadowRoot.querySelector('dom-if').render();
+    await waitFor(() => grant);
+    form.remove();
+    const stream = fakeCamera();
+    grant(stream);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.isTrue(stream.getTracks().every((track) => track.readyState === 'ended'), 'camera left on');
+  });
+
+  test('a form added to the page and removed at once, as the editor save check does, asks for no camera', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    container.innerHTML = `<tangy-form id="check-form" title="Check">
+      <tangy-form-item id="item1" title="1">
+        <template><tangy-video-capture name="video1"></tangy-video-capture></template>
+      </tangy-form-item>
+    </tangy-form>`;
+    container.querySelector('tangy-form').getMeta();
+    container.remove();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(cameraConstraints.length, 0, 'camera requests');
+  });
 });

@@ -312,6 +312,20 @@ suite('tangy-audio-recording', () => {
     assert.isAbove(updates[0].detail.value.audioBlob.size, 0);
   });
 
+  test('closing the form while the microphone is still being asked for after Record records nothing', async () => {
+    let grant;
+    navigator.mediaDevices.getUserMedia = () => new Promise((resolve) => { grant = resolve; });
+    const form = openForm('AudioFixture');
+    form.querySelector('[name=audio1]').startRecording();
+    await waitFor(() => grant);
+    form.remove();
+    const stream = fakeMicrophone();
+    grant(stream);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(recorderOptions.length, 0, 'recorders started');
+    assert.isTrue(stream.getTracks().every((track) => track.readyState === 'ended'), 'microphone left on');
+  });
+
   suite('background', () => {
     test('a background recording with a shorter max length records at that tier', async () => {
       const form = openForm('Background30Fixture');
