@@ -84,6 +84,16 @@ suite('tangy-rank', () => {
     assert.deepEqual(ranks(el), { a: '', b: '1', c: '2', d: '' })
   })
 
+  test('at-most shows unranked options as disabled at the limit and enables them again below it', () => {
+    const el = mount('at-most="2"')
+    const off = () => ['a', 'b', 'c', 'd'].filter(n => el.shadowRoot.querySelector(`.rank-option[data-name="${n}"]`).disabled)
+    assert.deepEqual(off(), [])
+    tap(el, 'a'); tap(el, 'b')
+    assert.deepEqual(off(), ['c', 'd'])
+    tap(el, 'a')
+    assert.deepEqual(off(), [])
+  })
+
   test('restores ranks from a saved value', () => {
     const el = mount('', [{ name: 'a', value: '' }, { name: 'b', value: '2' }, { name: 'c', value: '1' }, { name: 'd', value: '' }])
     assert.equal(badge(el, 'c'), '1')

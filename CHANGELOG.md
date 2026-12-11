@@ -6,6 +6,8 @@ Fix: `tangy-audio-recording[background]`: closing the form while the browser sti
 
 Fix: `tangy-video-capture`: closing the section while the browser still asks for the camera no longer leaves the camera on.
 
+Fix: `tangy-rank[at-most]`: once the limit is reached, the options not yet ranked show as disabled; removing a rank enables them again.
+
 New helpers for logic on repeatable groups (`tangy-input-groups`), usable in skip-if, show-if, disable-if, valid-if and the other logic hooks:
 - `groupIndex()` is the position of the copy the question is in, from 0 (-1 outside a group).
 - `groupCount('person')` is how many copies the group has.

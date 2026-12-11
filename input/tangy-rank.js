@@ -148,13 +148,14 @@ class TangyRank extends TangyInputBase {
     this.$.label.innerHTML = cleanText(this.label)
     this.$['hint-text'].innerHTML = cleanText(this.hintText) || t('Tap the items in order of preference')
     const ranks = Object.fromEntries((this.value || []).map(state => [state.name, state.value]))
+    const full = this.atMost && (this.value || []).filter(state => state.value).length >= this.atMost
     this.shadowRoot.querySelectorAll('.rank-option').forEach(button => {
       const rank = ranks[button.dataset.name] || ''
       const text = button.querySelector('.rank-label').textContent.trim()
       button.toggleAttribute('ranked', !!rank)
       button.querySelector('.rank-badge').textContent = rank
       button.setAttribute('aria-label', rank ? `${text} ${rank}` : text)
-      button.disabled = this.disabled
+      button.disabled = this.disabled || (full && !rank)
     })
   }
 
