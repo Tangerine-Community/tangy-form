@@ -8,6 +8,8 @@ Fix: `tangy-video-capture`: closing the section while the browser still asks for
 
 Fix: `tangy-rank[at-most]`: once the limit is reached, the options not yet ranked show as disabled; removing a rank enables them again.
 
+Fix: `tangy-form[cycle-sequences]`: a sequence that lists a section the form does not have no longer stops the form from opening (and from being left). Numbers that match no section are skipped; a sequence with none that match opens every section in form order.
+
 New helpers for logic on repeatable groups (`tangy-input-groups`), usable in skip-if, show-if, disable-if, valid-if and the other logic hooks:
 - `groupIndex()` is the position of the copy the question is in, from 0 (-1 outside a group).
 - `groupCount('person')` is how many copies the group has.
