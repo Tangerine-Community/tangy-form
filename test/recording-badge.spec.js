@@ -128,8 +128,13 @@ suite('recording badge', () => {
     assert.isAbove(box.right, window.innerWidth / 2);
   });
 
-  test('the badge shows when the background input is in a section that is not open', async () => {
-    openForm('BadgeLater');
+  test('a background input in a later section shows the badge only once that section opens', async () => {
+    const form = openForm('BadgeLater');
+    await afterMs(400);
+    assert.isFalse(badges().some(shown), 'no badge while the section is not open');
+    const item = form.querySelector('#item2');
+    item.open = true;
+    item.shadowRoot.querySelector('dom-if').render();
     await waitFor(() => shown(badges()[0]));
   });
 
