@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## Unreleased
+## v4.53.0
 
 Fix: `tangy-audio-recording[background]`: closing the form while the browser still asks for the microphone no longer starts a recording that runs on to its limit after the form is gone.
 
