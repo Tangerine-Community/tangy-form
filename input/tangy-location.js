@@ -820,7 +820,7 @@ class TangyLocation extends TangyInputBase {
       if (queries[selection.level]) {
         let query = queries[selection.level]
         Loc.query(levels, query.criteria, this.locationList, (res) => {
-          options[selection.level] = res
+          options[selection.level] = this.withSavedPlace(res, selection)
         })
       } else {
         options[selection.level] = []
@@ -828,6 +828,16 @@ class TangyLocation extends TangyInputBase {
     })
 
     return options
+  }
+
+  /**
+   * Adds the selected place to a level's options when the list no longer has it there, under its saved name.
+   * @param {Array} places the places the list has for this level
+   * @param {{value: string, label: string}} selection the saved answer for this level
+   */
+  withSavedPlace(places, selection) {
+    if (!selection.value || places.some(place => place.id === selection.value)) return places
+    return [...places, { id: selection.value, label: selection.label || selection.value }]
   }
 
   // On selection change event, calculate our new value and dispatch an event.
@@ -915,8 +925,8 @@ class TangyLocation extends TangyInputBase {
     if (foundIncomplete) return false
     let selectedValues = [...this.value]
     let selectedLocation = this.locationList.locations[selectedValues.shift().value] 
-    selectedValues.forEach(level => selectedLocation = selectedLocation.children[level.value])
-    return selectedLocation
+    selectedValues.forEach(level => selectedLocation = selectedLocation && selectedLocation.children && selectedLocation.children[level.value])
+    return selectedLocation || false
   }
 
   onSkippedChange(newValue, oldValue) {

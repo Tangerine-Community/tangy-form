@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Unreleased
+
+Fix: `tangy-location`: a saved place that was removed from the location list, or moved, shows its saved name instead of an empty question. A removed top-level place no longer leaves the question on "loading".
+
 ## v4.53.0
 
 Fix: `tangy-audio-recording[background]`: closing the form while the browser still asks for the microphone no longer starts a recording that runs on to its limit after the form is gone.

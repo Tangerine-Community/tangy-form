@@ -215,9 +215,8 @@ export class Loc {
       }
       return Loc._query(depth + 1, targetDepth, levelData, levelMap, criteria);
     }
-    console.log("_query: (depth, targetDepth, data, levelMap, criteria)", depth, targetDepth, data, levelMap, criteria);
-    console.log("ERROR: Cannot find location. I should never reach this.");
-    return {};
+    // A place above this level is not in the list, so there is nothing to offer.
+    return [];
   }
 
   static getCurrentLevelIndex (levels, criteria, levelMap) {
