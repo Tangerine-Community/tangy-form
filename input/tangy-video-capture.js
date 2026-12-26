@@ -305,6 +305,7 @@ export class TangyVideoCapture extends TangyInputBase {
         }
 
         this.startRecording = () => {
+            if (this.recording) return;
             this.recording = true;
             this._recordingError = '';
             this.invalid = false;
@@ -323,32 +324,34 @@ export class TangyVideoCapture extends TangyInputBase {
                 audioBitsPerSecond: VIDEO_AUDIO_BITS_PER_SECOND
             };
 
+            this.disableButtons(["#play"])
+            let recorder;
             try {
-                this.mediaRecorder = new MediaRecorder(this.currentStream, options);
-            } catch (e) {
-                console.error('Exception while creating MediaRecorder:', e);
-                this.errorMsgElement.innerHTML = `Exception while creating MediaRecorder: ${JSON.stringify(e)}`;
+                recorder = new MediaRecorder(this.currentStream, options);
+                this.mediaRecorder = recorder;
+                this._startedAt = performance.now();
+                this._stoppedAt = null;
+                recorder.start(TangyVideoCapture.TIMESLICE_MS);
+            } catch (error) {
+                this._finishRecording();
+                this._recordingFailed();
                 return;
             }
 
-            // console.log('Created MediaRecorder', this.mediaRecorder, 'with options', options);
-            // this.disableButtons(["#record", "#play"])
-            this.disableButtons(["#play"])
-            // this.enableButtons(["#save"])
-            this.mediaRecorder.onstop = (event) => {
-                console.log('Recorder stopped: ', event);
-                clearTimeout(this.maxTimer);
-                this.recording = false;
-                // Clear any "Stop the recording" error shown while waiting for the final data.
-                this.invalid = false;
+            recorder.onerror = () => {
+                if (this.mediaRecorder !== recorder) return;
+                this._finishRecording();
+                this._recordingFailed();
+            };
+            recorder.onstop = () => {
+                if (this.mediaRecorder !== recorder) return;
+                this._finishRecording();
                 const blob = new Blob(this.recordedBlobs, {type: 'video/webm'});
                 this.recordedBlobs = [];
-                if (!blob.size || this._elapsedMs() < this.minDuration * 1000) {
-                    this._recordingError = !blob.size
-                        ? t('Recording is empty. Please record again.')
-                        : `${t("Recording must be at least")} ${this.minDuration} ${t("seconds long")}`;
-                    this.errorText = this._recordingError;
-                    this.invalid = true;
+                if (!blob.size) {
+                    this._recordingFailed();
+                } else if (this._elapsedMs() < this.minDuration * 1000) {
+                    this._recordingFailed(`${t("Recording must be at least")} ${this.minDuration} ${t("seconds long")}`);
                 } else {
                     this._objectUrl = URL.createObjectURL(blob);
                     this.value = this._objectUrl
@@ -356,15 +359,9 @@ export class TangyVideoCapture extends TangyInputBase {
                     this._recordResponseTime()
                     this._emit('TANGY_MEDIA_UPDATE', {})
                 }
-                this.$.gum.classList.remove('recording-active')
-                this.$.gum.classList.add('recording-stopped')
-                const sleep = (milliseconds) => new Promise((res) => setTimeout(() => res(true), milliseconds))
-                sleep(500).then(() => {
-                    this.shadowRoot.querySelector('#centeredText').style.display = 'none'
-                    this.$.record.innerHTML = '<iron-icon icon="camera-enhance"></iron-icon> Record'
-                })
             };
-            this.mediaRecorder.ondataavailable = (event) => {
+            recorder.ondataavailable = (event) => {
+                if (this.mediaRecorder !== recorder) return;
                 this.handleDataAvailable(event);
                 // The app queues chunks for sync immediately. Keep short takes out of that queue.
                 if (this._elapsedMs() < this.minDuration * 1000) return;
@@ -373,15 +370,28 @@ export class TangyVideoCapture extends TangyInputBase {
                     this._emit('TANGY_MEDIA_CHUNK', {index, data: this.recordedBlobs[index]});
                 }
             };
-            this._startedAt = performance.now();
-            this._stoppedAt = null;
-            this.mediaRecorder.start(TangyVideoCapture.TIMESLICE_MS);
-            clearTimeout(this.maxTimer);
             this.maxTimer = setTimeout(() => {
-                if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') this.stopRecording();
+                if (this.mediaRecorder === recorder) this.stopRecording();
             }, this._maxSeconds() * 1000);
-            console.log('MediaRecorder started', this.mediaRecorder);
         }
+    }
+
+    _finishRecording() {
+        clearTimeout(this.maxTimer);
+        this.mediaRecorder = null;
+        this.recording = false;
+        this.invalid = false;
+        this.$.gum.classList.remove('recording-active');
+        this.$.gum.classList.add('recording-stopped');
+        this.$.centeredText.style.display = 'none';
+        this.$.record.innerHTML = '<iron-icon icon="camera-enhance"></iron-icon> ' + this.t.record;
+    }
+
+    _recordingFailed(message = t("The recording failed. Please record again.")) {
+        this.recordedBlobs = [];
+        this._recordingError = message;
+        this.errorText = message;
+        this.invalid = true;
     }
 
     connectedCallback() {
@@ -396,6 +406,7 @@ export class TangyVideoCapture extends TangyInputBase {
 
     disconnectedCallback() {
         document.body.removeEventListener('lang-ready', this._onLangReady)
+        if (this.recording) this.stopRecording();
         this.stopMediaTracks(this.currentStream)
     }
     // Button labels; t-select fires 'lang-ready' on <body> after a language switch.
@@ -557,7 +568,7 @@ export class TangyVideoCapture extends TangyInputBase {
     }
 
     _elapsedMs() {
-        return (this._stoppedAt ?? performance.now()) - this._startedAt;
+        return (this._stoppedAt === null ? performance.now() : this._stoppedAt) - this._startedAt;
     }
 
     _maxSeconds() {
