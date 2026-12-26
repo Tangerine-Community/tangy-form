@@ -131,6 +131,61 @@ suite('tangy-video-capture', () => {
     window.MediaRecorder = RealMediaRecorder;
   });
 
+  test('an empty take cannot satisfy required, and a retry can', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    input.setAttribute('required', '');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    const receive = input.mediaRecorder.ondataavailable;
+    input.mediaRecorder.ondataavailable = () => receive({ data: new Blob() });
+    const stopped = new Promise(resolve => input.mediaRecorder.addEventListener('stop', resolve));
+    input.recordButton.click();
+    assert.isFalse(input.validate());
+    await stopped;
+    assert.include(input.shadowRoot.querySelector('#error-text').textContent, 'Recording is empty');
+    assert.lengthOf(updates, 0);
+    assert.isNotOk(input.value);
+    assert.isFalse(input.validate());
+    assert.isTrue(input.playButton.hasAttribute('disabled'));
+
+    input.startRecording();
+    await waitFor(() => input.recordedBlobs.length);
+    input.stopRecording();
+    await waitFor(() => updates.length === 1);
+    assert.isTrue(input.validate());
+    assert.isFalse(input.invalid);
+  });
+
+  test('a short take shows the minimum and does not publish a video', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    input.setAttribute('min-duration', '5');
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    input.setAttribute('required', '');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    await waitFor(() => input.recordedBlobs.length);
+    input.stopRecording();
+    await waitFor(() => !input.recording);
+    assert.isFalse(input.validate());
+    assert.include(input.shadowRoot.querySelector('#error-text').textContent, 'Recording must be at least 5 seconds long');
+    assert.lengthOf(updates, 0);
+    assert.lengthOf(chunks, 0);
+    assert.isNotOk(input.value);
+  });
+
+  test('a take that reaches the minimum releases its buffered pieces in order', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    input.setAttribute('min-duration', '0.5');
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    await waitFor(() => chunks.length > 0);
+    input.stopRecording();
+    await waitFor(() => updates.length === 1);
+    assert.deepEqual(chunks.map(e => e.detail.index), chunks.map((_, i) => i));
+    assert.equal(chunks.reduce((n, e) => n + e.detail.data.size, 0), (await (await fetch(input.value)).blob()).size);
+  });
+
   test('pieces every 5 s', () => {
     assert.equal(DEFAULT_TIMESLICE_MS, 5000);
   });
