@@ -131,6 +131,134 @@ suite('tangy-video-capture', () => {
     window.MediaRecorder = RealMediaRecorder;
   });
 
+  for (const failure of ['constructor', 'start']) {
+    test(failure + ' failure allows navigation and retry', async () => {
+      const { input } = await openVideo('VideoFixture');
+      const WorkingRecorder = window.MediaRecorder;
+      window.MediaRecorder = class {
+        constructor() {
+          if (failure === 'constructor') throw new Error('unsupported codec');
+        }
+        start() { throw new Error('cannot start'); }
+      };
+      input.startRecording();
+      assert.isFalse(input.recording);
+      assert.isTrue(input.validate_back());
+      assert.isNotOk(input.value);
+      assert.include(input.shadowRoot.querySelector('#error-text').textContent, 'The recording failed. Please record again.');
+      assert.isTrue(input.validate());
+      window.MediaRecorder = WorkingRecorder;
+      input.startRecording();
+      await waitFor(() => input.recordedBlobs.length);
+      input.stopRecording();
+      await waitFor(() => input.value);
+    });
+  }
+
+  test('late events and the old button reset cannot affect a retry', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    const oldData = input.mediaRecorder.ondataavailable;
+    const oldStop = input.mediaRecorder.onstop;
+    const oldError = input.mediaRecorder.onerror;
+    input.stopRecording();
+    await waitFor(() => !input.recording);
+    const count = updates.length;
+    input.startRecording();
+    const stale = new Blob(['old take']);
+    oldData({ data: stale });
+    oldStop();
+    if (oldError) oldError();
+    assert.notInclude(input.recordedBlobs, stale);
+    assert.lengthOf(updates, count);
+    assert.isTrue(input.recording);
+    await new Promise(resolve => setTimeout(resolve, 550));
+    assert.include(input.recordButton.textContent, 'Stop');
+    input.stopRecording();
+    await waitFor(() => updates.length === count + 1);
+  });
+
+  test('recorder error discards pending data and ignores the final stop', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.setAttribute('required', '');
+    input.startRecording();
+    const recorder = input.mediaRecorder;
+    recorder.stop();
+    recorder.onerror();
+    await new Promise(resolve => recorder.addEventListener('stop', resolve));
+    assert.isFalse(input.recording);
+    assert.isTrue(input.validate_back());
+    assert.isFalse(input.validate());
+    assert.lengthOf(updates, 0);
+    assert.isNotOk(input.value);
+  });
+
+  test('disconnect requests a stop even before the next chunk', async () => {
+    const { input } = await openVideo('VideoFixture');
+    input.startRecording();
+    const recorder = input.mediaRecorder;
+    input.remove();
+    assert.equal(recorder.state, 'inactive');
+    await waitFor(() => !input.recording);
+  });
+
+  test('an empty take cannot satisfy required, and a retry can', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    input.setAttribute('required', '');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    const receive = input.mediaRecorder.ondataavailable;
+    input.mediaRecorder.ondataavailable = () => receive({ data: new Blob() });
+    const stopped = new Promise(resolve => input.mediaRecorder.addEventListener('stop', resolve));
+    input.recordButton.click();
+    assert.isFalse(input.validate());
+    await stopped;
+    assert.include(input.shadowRoot.querySelector('#error-text').textContent, 'The recording failed. Please record again.');
+    assert.lengthOf(updates, 0);
+    assert.isNotOk(input.value);
+    assert.isFalse(input.validate());
+    assert.isTrue(input.playButton.hasAttribute('disabled'));
+
+    input.startRecording();
+    await waitFor(() => input.recordedBlobs.length);
+    input.stopRecording();
+    await waitFor(() => updates.length === 1);
+    assert.isTrue(input.validate());
+    assert.isFalse(input.invalid);
+  });
+
+  test('a short take shows the minimum and does not publish a video', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    input.setAttribute('min-duration', '5');
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    input.setAttribute('required', '');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    await waitFor(() => input.recordedBlobs.length);
+    input.stopRecording();
+    await waitFor(() => !input.recording);
+    assert.isFalse(input.validate());
+    assert.include(input.shadowRoot.querySelector('#error-text').textContent, 'Recording must be at least 5 seconds long');
+    assert.lengthOf(updates, 0);
+    assert.lengthOf(chunks, 0);
+    assert.isNotOk(input.value);
+  });
+
+  test('a take that reaches the minimum releases its buffered pieces in order', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    input.setAttribute('min-duration', '0.5');
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.startRecording();
+    await waitFor(() => chunks.length > 0);
+    input.stopRecording();
+    await waitFor(() => updates.length === 1);
+    assert.deepEqual(chunks.map(e => e.detail.index), chunks.map((_, i) => i));
+    assert.equal(chunks.reduce((n, e) => n + e.detail.data.size, 0), (await (await fetch(input.value)).blob()).size);
+  });
+
   test('pieces every 5 s', () => {
     assert.equal(DEFAULT_TIMESLICE_MS, 5000);
   });

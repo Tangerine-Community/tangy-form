@@ -14,7 +14,9 @@ import {recordingTier, DEFAULT_MAX_SECONDS, BACKGROUND_MAX_SECONDS, VIDEO_AUDIO_
  * 30 or 60 min, rounded up, never past 60 min. Default 5 min. It sets the resolution over
  * video-width/video-height. The recording stops by itself at the limit.
  *
- * Crash safety: a piece is sent every TIMESLICE_MS as a bubbling TANGY_MEDIA_CHUNK event
+ * `min-duration` (seconds) is optional. Empty recordings are always discarded.
+ *
+ * Crash safety: after the minimum, pieces are sent as bubbling TANGY_MEDIA_CHUNK events
  * ({value: input, index, data}); the whole video as TANGY_MEDIA_UPDATE when it stops.
  *
  * @customElement
@@ -242,6 +244,10 @@ export class TangyVideoCapture extends TangyInputBase {
                 value: 'video',
                 reflectToAttribute: true
             },
+            minDuration: {
+                type: Number,
+                value: 0
+            },
             maxDuration: {
                 type: Number,
                 value: 0,
@@ -299,7 +305,10 @@ export class TangyVideoCapture extends TangyInputBase {
         }
 
         this.startRecording = () => {
+            if (this.recording) return;
             this.recording = true;
+            this._recordingError = '';
+            this.invalid = false;
             this.clearVideo()
             this.shadowRoot.querySelector('#gum').style.display = 'block'
             this.$.gum.classList.remove('recording-stopped')
@@ -315,49 +324,74 @@ export class TangyVideoCapture extends TangyInputBase {
                 audioBitsPerSecond: VIDEO_AUDIO_BITS_PER_SECOND
             };
 
+            this.disableButtons(["#play"])
+            let recorder;
             try {
-                this.mediaRecorder = new MediaRecorder(this.currentStream, options);
-            } catch (e) {
-                console.error('Exception while creating MediaRecorder:', e);
-                this.errorMsgElement.innerHTML = `Exception while creating MediaRecorder: ${JSON.stringify(e)}`;
+                recorder = new MediaRecorder(this.currentStream, options);
+                this.mediaRecorder = recorder;
+                this._startedAt = performance.now();
+                this._stoppedAt = null;
+                recorder.start(TangyVideoCapture.TIMESLICE_MS);
+            } catch (error) {
+                this._finishRecording();
+                this._recordingFailed();
                 return;
             }
 
-            // console.log('Created MediaRecorder', this.mediaRecorder, 'with options', options);
-            // this.disableButtons(["#record", "#play"])
-            this.disableButtons(["#play"])
-            // this.enableButtons(["#save"])
-            this.mediaRecorder.onstop = (event) => {
-                console.log('Recorder stopped: ', event);
-                clearTimeout(this.maxTimer);
-                this.recording = false;
+            recorder.onerror = () => {
+                if (this.mediaRecorder !== recorder) return;
+                this._finishRecording();
+                this._recordingFailed();
+            };
+            recorder.onstop = () => {
+                if (this.mediaRecorder !== recorder) return;
+                this._finishRecording();
                 const blob = new Blob(this.recordedBlobs, {type: 'video/webm'});
                 this.recordedBlobs = [];
-                this._objectUrl = URL.createObjectURL(blob);
-                this.value = this._objectUrl
-                this._recordResponseTime()
-                this._emit('TANGY_MEDIA_UPDATE', {})
-                this.$.gum.classList.remove('recording-active')
-                this.$.gum.classList.add('recording-stopped')
-                const sleep = (milliseconds) => new Promise((res) => setTimeout(() => res(true), milliseconds))
-                sleep(500).then(() => {
-                    this.shadowRoot.querySelector('#centeredText').style.display = 'none'
-                    this.$.record.innerHTML = '<iron-icon icon="camera-enhance"></iron-icon> Record'
-                })
-            };
-            this.mediaRecorder.ondataavailable = (event) => {
-                this.handleDataAvailable(event);
-                if (event.data && event.data.size > 0) {
-                    this._emit('TANGY_MEDIA_CHUNK', {index: this.chunkIndex++, data: event.data});
+                if (!blob.size) {
+                    this._recordingFailed();
+                } else if (this._elapsedMs() < this.minDuration * 1000) {
+                    this._recordingFailed(`${t("Recording must be at least")} ${this.minDuration} ${t("seconds long")}`);
+                } else {
+                    this._objectUrl = URL.createObjectURL(blob);
+                    this.value = this._objectUrl
+                    this.enableButtons(["#play"]);
+                    this._recordResponseTime()
+                    this._emit('TANGY_MEDIA_UPDATE', {})
                 }
             };
-            this.mediaRecorder.start(TangyVideoCapture.TIMESLICE_MS);
-            clearTimeout(this.maxTimer);
+            recorder.ondataavailable = (event) => {
+                if (this.mediaRecorder !== recorder) return;
+                this.handleDataAvailable(event);
+                // The app queues chunks for sync immediately. Keep short takes out of that queue.
+                if (this._elapsedMs() < this.minDuration * 1000) return;
+                while (this.chunkIndex < this.recordedBlobs.length) {
+                    const index = this.chunkIndex++;
+                    this._emit('TANGY_MEDIA_CHUNK', {index, data: this.recordedBlobs[index]});
+                }
+            };
             this.maxTimer = setTimeout(() => {
-                if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') this.stopRecording();
+                if (this.mediaRecorder === recorder) this.stopRecording();
             }, this._maxSeconds() * 1000);
-            console.log('MediaRecorder started', this.mediaRecorder);
         }
+    }
+
+    _finishRecording() {
+        clearTimeout(this.maxTimer);
+        this.mediaRecorder = null;
+        this.recording = false;
+        this.invalid = false;
+        this.$.gum.classList.remove('recording-active');
+        this.$.gum.classList.add('recording-stopped');
+        this.$.centeredText.style.display = 'none';
+        this.$.record.innerHTML = '<iron-icon icon="camera-enhance"></iron-icon> ' + this.t.record;
+    }
+
+    _recordingFailed(message = t("The recording failed. Please record again.")) {
+        this.recordedBlobs = [];
+        this._recordingError = message;
+        this.errorText = message;
+        this.invalid = true;
     }
 
     connectedCallback() {
@@ -372,6 +406,7 @@ export class TangyVideoCapture extends TangyInputBase {
 
     disconnectedCallback() {
         document.body.removeEventListener('lang-ready', this._onLangReady)
+        if (this.recording) this.stopRecording();
         this.stopMediaTracks(this.currentStream)
     }
     // Button labels; t-select fires 'lang-ready' on <body> after a language switch.
@@ -398,9 +433,7 @@ export class TangyVideoCapture extends TangyInputBase {
         this.recordButton.addEventListener('click', () => {
             this.recordButton = this.shadowRoot.querySelector('paper-button#record');
             if (this.recording) {
-                this.recording = false;
                 this.stopRecording();
-                this.enableButtons(["#play"]);
             } else {
                 this.startRecording();
             }
@@ -471,7 +504,7 @@ export class TangyVideoCapture extends TangyInputBase {
             return false;
         }
         if (this.hasAttribute('required') && !this.value) {
-            this.errorText = t("Recording is required"); // do this before setting invalid to true
+            this.errorText = this._recordingError || t("Recording is required"); // do this before setting invalid to true
             this.invalid = true
             return false
         } else {
@@ -528,7 +561,14 @@ export class TangyVideoCapture extends TangyInputBase {
     stopRecording() {
         clearTimeout(this.maxTimer);
         this.shadowRoot.querySelector('#centeredText').style.display = 'block'
-        if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') this.mediaRecorder.stop();
+        if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+            this._stoppedAt = performance.now();
+            this.mediaRecorder.stop();
+        }
+    }
+
+    _elapsedMs() {
+        return (this._stoppedAt === null ? performance.now() : this._stoppedAt) - this._startedAt;
     }
 
     _maxSeconds() {
