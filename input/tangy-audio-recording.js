@@ -82,7 +82,7 @@ export class TangyAudioRecording extends TangyInputBase {
           </paper-button>
           <paper-button id="playRecording"
               on-click="playRecording"
-              disabled="[[!audioBlob]]"
+              disabled="[[!value]]"
               ><iron-icon icon="av:play-arrow"></iron-icon>
           </paper-button>
           <paper-button id="pausePlayback" on-click="pausePlayback"
@@ -91,7 +91,7 @@ export class TangyAudioRecording extends TangyInputBase {
           <paper-button
             id="deleteRecording"
             on-click="deleteRecording"
-            disabled="[[!audioBlob]]"
+            disabled="[[!value]]"
             ><iron-icon icon="delete"></iron-icon>
           </paper-button>
           <span id="audio-motion-container"></span>
@@ -710,30 +710,68 @@ export class TangyAudioRecording extends TangyInputBase {
     };
   }
 
-  playRecording() {
+  // Plays the answer. When its address does not open, as after an app restart, asks the app for the file.
+  async playRecording() {
     if (this.isRecording || this.isPlaying) return;
-    if (this.audioBlob) {
-      this._show({ pausePlayback: true, deleteRecording: true, 'recording-time': true, 'audio-motion-container': true });
-
-      this.$.audioPlayback.play();
-      this.isPlaying = true;
-      this.$.audioPlayback.addEventListener('ended', () => {
-        // Handle end of audio playback here
-        this.isPlaying = false;
-        this._show({ playRecording: true, deleteRecording: true, 'recording-time': true, 'audio-motion-container': true });
-      }, { once: true });
-
-    } else {
+    if (!this.value) {
       console.warn("No audio recording available to play.");
+      return;
     }
+    const player = this.$.audioPlayback;
+    const attempt = this._playAttempt = {};
+    const current = () => this.isConnected && this.isPlaying && this._playAttempt === attempt;
+    this._showWarning("");
+    this._show({ pausePlayback: true, deleteRecording: true, 'recording-time': true, 'audio-motion-container': true });
+    this.isPlaying = true;
+    player.onended = () => this._playbackStopped();
+    try {
+      await player.play();
+      return;
+    } catch (error) {
+      if (!current()) return;
+    }
+    try {
+      const blob = await this._requestRecording();
+      if (!current()) return;
+      if (blob) {
+        this.value = this._ownObjectUrl(blob);
+        await player.play();
+        return;
+      }
+    } catch (error) {
+      console.error("Error playing the recording", error);
+    }
+    if (!current()) return;
+    this._playbackStopped();
+    this._showWarning(t("The recording cannot be played on this device."));
+  }
+
+  _playbackStopped() {
+    this.isPlaying = false;
+    this._show({ playRecording: true, deleteRecording: true, 'recording-time': true, 'audio-motion-container': true });
+  }
+
+  /**
+   * Asks the app for the saved file with a TANGY_MEDIA_REQUEST event ({value: input, provide(blobOrPromise)}).
+   * @returns {Promise<Blob>|Blob|null} what the app provided, or null when it did not answer
+   */
+  _requestRecording() {
+    let provided = null;
+    this._emit("TANGY_MEDIA_REQUEST", { provide: (blob) => { provided = blob; } });
+    return provided;
+  }
+
+  _showWarning(message) {
+    this.shadowRoot.querySelector('#warn-text').innerHTML = message
+      ? `<iron-icon icon="warning"></iron-icon> <div> ${message} </div>`
+      : '';
   }
 
   pausePlayback() {
     if (this.isRecording || !this.isPlaying) return;
     if (this.$.audioPlayback) {
       this.$.audioPlayback.pause();
-      this.isPlaying = false;
-      this._show({ playRecording: true, deleteRecording: true, 'recording-time': true, 'audio-motion-container': true });
+      this._playbackStopped();
     }
   }
 
@@ -763,6 +801,7 @@ export class TangyAudioRecording extends TangyInputBase {
     if (this._sessionRunning()) return;
     this._ownObjectUrl(null);
     this.isPlaying = false;
+    this._showWarning("");
     this.audioBlob = null;
     this.audioChunks = [];
     this.recordingTime = "00:00";

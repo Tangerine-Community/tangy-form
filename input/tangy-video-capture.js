@@ -8,14 +8,9 @@ import {TangyInputBase} from '../tangy-input-base.js'
 import {recordingTier, DEFAULT_MAX_SECONDS, BACKGROUND_MAX_SECONDS, VIDEO_AUDIO_BITS_PER_SECOND} from '../util/recording-tiers.js'
 
 /**
- * `tangy-video-capture`
- *
- * `max-duration` (seconds) sets the limit and the quality tier (util/recording-tiers.js): 5, 15,
- * 30 or 60 min, rounded up, never past 60 min. Default 5 min. It sets the resolution over
- * video-width/video-height. The recording stops by itself at the limit.
- *
- * Crash safety: a piece is sent every TIMESLICE_MS as a bubbling TANGY_MEDIA_CHUNK event
- * ({value: input, index, data}); the whole video as TANGY_MEDIA_UPDATE when it stops.
+ * Records video, sending each piece as TANGY_MEDIA_CHUNK ({value: input, index, data}) and the file as TANGY_MEDIA_UPDATE.
+ * `max-duration` (seconds, default 300, at most 3600) sets the limit, quality tier and resolution (util/recording-tiers.js).
+ * `min-duration` (seconds, default 0) refuses a shorter recording. An empty recording is always refused.
  *
  * @customElement
  * @polymer
@@ -121,6 +116,8 @@ export class TangyVideoCapture extends TangyInputBase {
             </div>
         `
     }
+
+    static get stateProps() { return ['durationSeconds'] }
 
     static get is() {
         return 'tangy-video-capture'
@@ -247,6 +244,15 @@ export class TangyVideoCapture extends TangyInputBase {
                 value: 0,
                 reflectToAttribute: true
             },
+            minDuration: {
+                type: Number,
+                value: 0,
+                reflectToAttribute: true
+            },
+            durationSeconds: {
+                type: Number,
+                value: 0
+            },
         }
     }
 
@@ -300,6 +306,8 @@ export class TangyVideoCapture extends TangyInputBase {
 
         this.startRecording = () => {
             this.recording = true;
+            this.durationSeconds = 0;
+            this._setError('');
             this.clearVideo()
             this.shadowRoot.querySelector('#gum').style.display = 'block'
             this.$.gum.classList.remove('recording-stopped')
@@ -333,10 +341,17 @@ export class TangyVideoCapture extends TangyInputBase {
                 this.recording = false;
                 const blob = new Blob(this.recordedBlobs, {type: 'video/webm'});
                 this.recordedBlobs = [];
-                this._objectUrl = URL.createObjectURL(blob);
-                this.value = this._objectUrl
-                this._recordResponseTime()
-                this._emit('TANGY_MEDIA_UPDATE', {})
+                if (blob.size > 0) {
+                    this.durationSeconds = Math.floor((Date.now() - startTime) / 1000);
+                    this._objectUrl = URL.createObjectURL(blob);
+                    this.value = this._objectUrl
+                    this._recordResponseTime()
+                    this._emit('TANGY_MEDIA_UPDATE', {})
+                    this.validate();
+                } else {
+                    this.disableButtons(["#play"]);
+                    this._setError(t('The recording failed. Please record again.'));
+                }
                 this.$.gum.classList.remove('recording-active')
                 this.$.gum.classList.add('recording-stopped')
                 const sleep = (milliseconds) => new Promise((res) => setTimeout(() => res(true), milliseconds))
@@ -352,6 +367,7 @@ export class TangyVideoCapture extends TangyInputBase {
                 }
             };
             this.mediaRecorder.start(TangyVideoCapture.TIMESLICE_MS);
+            const startTime = Date.now();
             clearTimeout(this.maxTimer);
             this.maxTimer = setTimeout(() => {
                 if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') this.stopRecording();
@@ -464,30 +480,30 @@ export class TangyVideoCapture extends TangyInputBase {
             : ''
     }
 
+    /**
+     * Shows an error, or clears it, and redraws the text even when `invalid` does not change.
+     * @param {string} message the error, or '' for none
+     * @returns {boolean} true when the message is empty
+     */
+    _setError(message) {
+        this.errorText = message
+        this.invalid = !!message
+        this.onInvalidChange()
+        return !message
+    }
+
     validate() {
-        if (this.recording) {
-            this.errorText = t('Stop the recording before continuing'); // do this before setting invalid to true
-            this.invalid = true
-            return false;
+        if (this.recording) return this._setError(t('Stop the recording before continuing'))
+        if (this.hasAttribute('required') && !this.value) return this._setError(t('Recording is required'))
+        const minSeconds = Math.min(Number(this.minDuration) || 0, this._maxSeconds())
+        if (this.value && this.durationSeconds < minSeconds) {
+            return this._setError(`${t('Recording must be at least')} ${minSeconds} ${t('seconds long')}`)
         }
-        if (this.hasAttribute('required') && !this.value) {
-            this.errorText = t("Recording is required"); // do this before setting invalid to true
-            this.invalid = true
-            return false
-        } else {
-            this.errorText = "";
-            this.invalid = false
-            return true
-        }
+        return this._setError('')
     }
 
     validate_back() {
-        if (this.recording) {
-            this.errorText = t('Stop the recording before continuing'); // do this before setting invalid to true
-            this.invalid = true
-            return false;
-        }
-        return true;
+        return this.recording ? this._setError(t('Stop the recording before continuing')) : true
     }
 
     disableButtons(ids) {

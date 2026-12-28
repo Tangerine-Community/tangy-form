@@ -179,6 +179,98 @@ suite('tangy-audio-recording', () => {
     assert.isTrue(input.validate_back());
   });
 
+  test('a recording can be played after Next and Back, and in a resumed form (#3788)', async () => {
+    const form = openForm('AudioFixture');
+    const input = form.querySelector('tangy-audio-recording');
+    const saved = URL.createObjectURL(new Blob(['x'], { type: 'audio/webm' }));
+    input.setProps({ name: 'audio1', value: saved, durationSeconds: 3 });
+    let played = 0;
+    input.$.audioPlayback.play = async () => { played++; };
+    assert.notEqual(input.shadowRoot.querySelector('#playRecording').style.display, 'none');
+    input.shadowRoot.querySelector('#playRecording').click();
+    assert.equal(played, 1);
+    URL.revokeObjectURL(saved);
+  });
+
+  test('a restored recording can be deleted, so it can be recorded again', () => {
+    const input = openForm('AudioFixture').querySelector('tangy-audio-recording');
+    const saved = URL.createObjectURL(new Blob(['x'], { type: 'audio/webm' }));
+    input.setProps({ name: 'audio1', value: saved, durationSeconds: 3 });
+    const button = input.shadowRoot.querySelector('#deleteRecording');
+    assert.isFalse(button.hasAttribute('disabled'));
+    button.click();
+    assert.equal(input.value, '');
+    assert.notEqual(input.shadowRoot.querySelector('#startRecording').style.display, 'none');
+    URL.revokeObjectURL(saved);
+  });
+
+  suite('Play after an app restart: the saved address no longer opens', () => {
+    const restarted = () => {
+      const form = openForm('AudioFixture');
+      const input = form.querySelector('tangy-audio-recording');
+      const dead = URL.createObjectURL(new Blob(['x'], { type: 'audio/webm' }));
+      URL.revokeObjectURL(dead);
+      input.setProps({ name: 'audio1', value: dead, durationSeconds: 3 });
+      const played = [];
+      input.$.audioPlayback.play = async () => {
+        const src = input.$.audioPlayback.getAttribute('src');
+        if (src === dead) throw new DOMException('no source', 'NotSupportedError');
+        played.push(src);
+      };
+      return { form, input, dead, played };
+    };
+    const shown = (input, id) => input.shadowRoot.querySelector('#' + id).style.display !== 'none';
+
+    test('the app is asked for the recording, and it plays', async () => {
+      const { form, input, dead, played } = restarted();
+      const asked = [];
+      form.addEventListener('TANGY_MEDIA_REQUEST', event => {
+        asked.push(event.detail.value);
+        event.detail.provide(Promise.resolve(new Blob(['recording'], { type: 'audio/webm' })));
+      });
+      input.shadowRoot.querySelector('#playRecording').click();
+      await waitFor(() => played.length === 1);
+      assert.deepEqual(asked, [input]);
+      assert.notEqual(input.value, dead);
+      assert.equal(played[0], input.value);
+      assert.isTrue(shown(input, 'pausePlayback'));
+      assert.equal(await (await fetch(input.value)).text(), 'recording');
+    });
+
+    test('the browser itself refuses the dead address, and the recording the app gives really plays', async () => {
+      const { form, input, dead } = restarted();
+      delete input.$.audioPlayback.play;
+      const context = new AudioContext();
+      const tone = context.createOscillator();
+      const output = context.createMediaStreamDestination();
+      tone.connect(output);
+      tone.start();
+      const recorder = new MediaRecorder(output.stream);
+      const pieces = [];
+      recorder.ondataavailable = event => pieces.push(event.data);
+      recorder.start();
+      await new Promise(resolve => setTimeout(resolve, 400));
+      await new Promise(resolve => { recorder.onstop = resolve; recorder.stop(); });
+      await context.close();
+      form.addEventListener('TANGY_MEDIA_REQUEST', event => event.detail.provide(new Blob(pieces, { type: 'audio/webm' })));
+      const playing = new Promise(resolve => input.$.audioPlayback.addEventListener('playing', resolve, { once: true }));
+      input.shadowRoot.querySelector('#playRecording').click();
+      await playing;
+      assert.notEqual(input.value, dead);
+      assert.equal(input.shadowRoot.querySelector('#warn-text').textContent.trim(), '');
+    });
+
+    test('when the app has no file it says so, keeps the answer and does not block Next', async () => {
+      const { input, dead } = restarted();
+      input.shadowRoot.querySelector('#playRecording').click();
+      await waitFor(() => input.shadowRoot.querySelector('#warn-text').textContent.trim());
+      assert.equal(input.value, dead);
+      assert.isFalse(input.isPlaying);
+      assert.isTrue(shown(input, 'playRecording'));
+      assert.isTrue(input.validate());
+    });
+  });
+
   test('a restored isRecording with a saved recording shows Play and Clear', () => {
     const form = openForm('AudioFixture');
     const input = form.querySelector('tangy-audio-recording');

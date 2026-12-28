@@ -30,6 +30,22 @@ registerFixture('VideoShortFixture', `
 </tangy-form>
 `);
 
+registerFixture('VideoMinFixture', `
+<tangy-form id="video-min-form" title="Video form">
+  <tangy-form-item id="item1" title="1">
+    <tangy-video-capture name="video1" min-duration="5"></tangy-video-capture>
+  </tangy-form-item>
+</tangy-form>
+`);
+
+registerFixture('VideoMinOverMaxFixture', `
+<tangy-form id="video-min-over-max-form" title="Video form">
+  <tangy-form-item id="item1" title="1">
+    <tangy-video-capture name="video1" min-duration="900" max-duration="300"></tangy-video-capture>
+  </tangy-form-item>
+</tangy-form>
+`);
+
 registerFixture('TwoVideosFixture', `
 <tangy-form id="two-videos-form" title="Video form">
   <tangy-form-item id="item1" title="1">
@@ -266,6 +282,85 @@ suite('tangy-video-capture', () => {
     await waitFor(() => updates.length === 1);
     assert.equal(updates[0].detail.value.name, 'video1');
     assert.isOk(updates[0].detail.value.value);
+  });
+
+  suite('minimum length and empty recordings', () => {
+    const message = input => input.shadowRoot.querySelector('#error-text').textContent.trim();
+    // Records for real, with the clock moved so the recording counts as `seconds` long.
+    const record = async (form, input, seconds) => {
+      const realNow = Date.now;
+      input.startRecording();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const stopped = new Promise((resolve) => input.mediaRecorder.addEventListener('stop', resolve));
+      Date.now = () => realNow() + seconds * 1000;
+      try {
+        input.stopRecording();
+        await stopped;
+      } finally {
+        Date.now = realNow;
+      }
+    };
+
+    test('a recording under min-duration is refused with the length it needs; a long enough one is accepted', async () => {
+      const { form, input } = await openVideo('VideoMinFixture');
+      await record(form, input, 2);
+      assert.equal(input.durationSeconds, 2);
+      assert.isFalse(input.validate());
+      assert.match(message(input), /Recording must be at least 5 seconds long/);
+      await record(form, input, 5);
+      assert.equal(input.durationSeconds, 5);
+      assert.isTrue(input.validate());
+      assert.equal(message(input), '');
+    });
+
+    test('Next pressed while recording, then a short stop: the message says the length it needs', async () => {
+      const { form, input } = await openVideo('VideoMinFixture');
+      input.startRecording();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.isFalse(input.validate());
+      const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+      input.stopRecording();
+      await waitFor(() => updates.length === 1);
+      assert.match(message(input), /Recording must be at least 5 seconds long/);
+    });
+
+    test('the recorded length survives a resume, so a short video is still refused and a good one accepted', async () => {
+      const { input } = await openVideo('VideoMinFixture');
+      input.setProps({ name: 'video1', value: 'blob:saved', durationSeconds: 2 });
+      assert.isFalse(input.validate());
+      input.setProps({ name: 'video1', value: 'blob:saved', durationSeconds: 9 });
+      assert.isTrue(input.validate());
+    });
+
+    test('without min-duration any length is accepted', async () => {
+      const { form, input } = await openVideo('VideoFixture');
+      await record(form, input, 0);
+      assert.isOk(input.value);
+      assert.isTrue(input.validate());
+    });
+
+    test('a min-duration above the max length counts as the max length', async () => {
+      const { input } = await openVideo('VideoMinOverMaxFixture');
+      input.setProps({ name: 'video1', value: 'blob:saved', durationSeconds: 299 });
+      assert.isFalse(input.validate());
+      input.setProps({ name: 'video1', value: 'blob:saved', durationSeconds: 300 });
+      assert.isTrue(input.validate());
+    });
+
+    test('an empty recording is never an answer, required or not, and nothing is sent to save', async () => {
+      const { form, input } = await openVideo('VideoFixture');
+      const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+      input.startRecording();
+      input.handleDataAvailable = () => {};
+      input.shadowRoot.querySelector('#record').click();
+      await waitFor(() => message(input));
+      assert.include(message(input), 'The recording failed. Please record again.');
+      assert.isNotOk(input.value);
+      assert.equal(updates.length, 0);
+      assert.isTrue(input.shadowRoot.querySelector('#play').hasAttribute('disabled'));
+      input.setAttribute('required', '');
+      assert.isFalse(input.validate());
+    });
   });
 
   test('closing the section while the camera is still being asked for leaves the camera off', async () => {

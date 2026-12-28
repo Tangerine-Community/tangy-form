@@ -53,6 +53,7 @@ const STATE = {
   'tangy-untimed-grid': { mode: 'TANGY_UNTIMED_GRID_MODE_RESULT', gridAutoStopped: true },
   'tangy-toggle-button': { pressed: true, highlighted: true, captured: true },
   'tangy-audio-recording': { recordingPart: 3, recordedSeconds: 42, durationSeconds: 42, recordingTime: '00:42' },
+  'tangy-video-capture': { durationSeconds: 42 },
   'tangy-eftouch': { correct: true, incorrect: true, inputSoundTriggered: true, openSoundTriggered: true, transitionSoundTriggered: true },
   'tangy-gps': { inGeofence: true },
 }

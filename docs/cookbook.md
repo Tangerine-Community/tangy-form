@@ -293,6 +293,8 @@ Sometimes we want to know how much time passed between two points in a form.
 ## Record audio or video with a length limit, or in the background
 `max-duration` (in seconds) on `tangy-audio-recording` and `tangy-video-capture` sets the limit and the quality. It is rounded up to 5, 15 or 30 minutes, and never goes past 60 minutes. The recording stops by itself at the limit. The default is 5 minutes, or 60 with `background`.
 
+`min-duration` (in seconds) refuses a shorter recording. The default is 0, no minimum. An empty recording is always refused.
+
 | Max length | Audio | Largest audio | Video | Largest video |
 |---|---|---|---|---|
 | 5 min (300) | 64 kbps (48 kHz) | 2.4 MB | 720p, 1.5 Mbps | ~57 MB |

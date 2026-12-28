@@ -532,6 +532,8 @@ export class TangyForm extends PolymerElement {
     this.addEventListener('exit-fullscreen', () => {
       this.store.dispatch({type: 'EXIT_FULLSCREEN'})
     })
+    this._onFullscreenChange = () => this.onFullscreenChange()
+    document.addEventListener('fullscreenchange', this._onFullscreenChange)
     document.body.addEventListener('lang-change', () => {
       // 'lang-change' comes from the translation-web-component 't-select' element
       if (document.documentElement.langDirection) {
@@ -542,6 +544,7 @@ export class TangyForm extends PolymerElement {
 
   disconnectedCallback() {
     if (this.unsubscribe) this.unsubscribe()
+    document.removeEventListener('fullscreenchange', this._onFullscreenChange)
     // Lets form-wide work (a background audio recording) stop when the form is closed without submitting.
     this.dispatchEvent(new CustomEvent('TANGY_FORM_DISCONNECTED'))
   }
@@ -781,9 +784,17 @@ export class TangyForm extends PolymerElement {
   }
 
   disableFullscreen() {
-    if(document.webkitExitFullscreen) document.webkitExitFullscreen()
-    if(document.exitFullscreen) document.exitFullscreen()
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      if(document.webkitExitFullscreen) document.webkitExitFullscreen()
+      if(document.exitFullscreen) document.exitFullscreen()
+    }
     this.removeEventListener('click', this.enableFullscreen, true)
+  }
+
+  // Returns to the normal layout when the browser leaves fullscreen by itself, as with the Back key.
+  onFullscreenChange() {
+    if (document.fullscreenElement || this.fullscreenInline) return
+    if (this.store.getState().form.fullscreenEnabled) this.store.dispatch({type: 'EXIT_FULLSCREEN'})
   }
 
   enableFullscreen() {
