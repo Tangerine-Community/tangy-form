@@ -435,4 +435,17 @@ suite('tangy-video-capture', () => {
     record.click();
     await waitFor(() => input.value);
   });
+
+  test('a question disabled while it records can still be stopped, and Record is off after that', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    const record = input.shadowRoot.querySelector('#record');
+    record.click();
+    await waitFor(() => chunks.length >= 1);
+    input.disabled = true;
+    assert.isFalse(record.hasAttribute('disabled'), 'Stop looks unusable');
+    record.click();
+    await waitFor(() => input.value);
+    assert.isTrue(record.hasAttribute('disabled'), 'Record after the stop');
+  });
 });

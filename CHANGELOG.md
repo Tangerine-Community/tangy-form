@@ -12,6 +12,8 @@ Fix: `tangy-video-capture`: an empty recording is no longer accepted as an answe
 
 Fix: `tangy-video-capture`: Record is off in a submitted form and while the question is disabled. Before, a new video could be recorded over the saved one.
 
+Fix: `tangy-photo-capture`: Capture and Clear are off in a submitted form and while the question is disabled. Before, a new photo could be taken over the saved one.
+
 Feature: `tangy-video-capture[min-duration]` (seconds) refuses a shorter recording, as on `tangy-audio-recording`. A minimum above the max length counts as the max length. The recorded length is saved as `durationSeconds`. Migration: none needed; without the attribute any length with content is accepted.
 
 ## v4.53.0

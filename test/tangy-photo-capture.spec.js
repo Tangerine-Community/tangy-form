@@ -247,4 +247,36 @@ suite('tangy-photo-capture when the camera cannot take a still photo', () => {
     await new Promise(r => setTimeout(r, 50))
     assert.deepEqual(rejections, [])
   })
+
+  test('in a submitted form both buttons are off and pressing them changes nothing', async () => {
+    const element = await withCamera()
+    element.imageCapture = undefined
+    const updates = []
+    element.addEventListener('TANGY_MEDIA_UPDATE', (event) => updates.push(event))
+    element.value = 'blob:saved-photo'
+    element.disabled = true
+    for (const id of ['#capture-button', '#clear-button']) {
+      assert.isTrue(button(element, id).hasAttribute('disabled'), id + ' looks usable')
+      button(element, id).click()
+    }
+    await new Promise(r => setTimeout(r, 500))
+    assert.equal(element.value, 'blob:saved-photo')
+    assert.equal(updates.length, 0)
+    assert.isTrue(button(element, '#capture-button').hasAttribute('disabled'), 'after pressing')
+  })
+
+  test('a question that is enabled again offers Capture without a photo, Clear with one', async () => {
+    const element = await withCamera()
+    element.disabled = true
+    element.disabled = false
+    assert.isFalse(button(element, '#capture-button').hasAttribute('disabled'))
+    assert.isTrue(button(element, '#clear-button').hasAttribute('disabled'))
+    element.imageCapture = undefined
+    await element.capturePhoto()
+    assert.isOk(element.value)
+    element.disabled = true
+    element.disabled = false
+    assert.isTrue(button(element, '#capture-button').hasAttribute('disabled'))
+    assert.isFalse(button(element, '#clear-button').hasAttribute('disabled'))
+  })
 })

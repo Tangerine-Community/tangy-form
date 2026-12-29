@@ -339,6 +339,7 @@ export class TangyVideoCapture extends TangyInputBase {
                 console.log('Recorder stopped: ', event);
                 clearTimeout(this.maxTimer);
                 this.recording = false;
+                this.onDisabledChange();
                 const blob = new Blob(this.recordedBlobs, {type: 'video/webm'});
                 this.recordedBlobs = [];
                 if (blob.size > 0) {
@@ -519,8 +520,9 @@ export class TangyVideoCapture extends TangyInputBase {
         )
     }
 
+    /** Record is also the Stop button, so it stays on until a running recording ends. */
     onDisabledChange() {
-        if (this.disabled) this.disableButtons(["#record"])
+        if (this.disabled && !this.recording) this.disableButtons(["#record"])
         else this.enableButtons(["#record"])
     }
 

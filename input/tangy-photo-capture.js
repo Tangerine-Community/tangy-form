@@ -312,12 +312,19 @@ export class TangyPhotoCapture extends TangyInputBase {
     )
   }
 
+  /** Turns buttons on; they stay off while the question is disabled, as in a submitted form. */
   enableButtons(ids) {
+    if (this.disabled) return
     ids.forEach( (id) =>
       this.shadowRoot.querySelector(id).removeAttribute('disabled')
     )
   }
   
+  onDisabledChange(disabled, wasDisabled) {
+    if (disabled) this.disableButtons(["#capture-button", "#clear-button"])
+    else if (wasDisabled) this.enableButtons([this.value ? "#clear-button" : "#capture-button"])
+  }
+
   // Opens the camera for the preview. With no back camera (a laptop), any camera will do.
   _openCamera() {
     const getStream = (constraints) => navigator.mediaDevices.getUserMedia(constraints)
@@ -369,6 +376,7 @@ export class TangyPhotoCapture extends TangyInputBase {
   }
 
   async capturePhoto() {
+    if (this.disabled) return
     this.disableButtons(["#capture-button"])
     this._showCaptureError('')
     try {
@@ -414,6 +422,7 @@ export class TangyPhotoCapture extends TangyInputBase {
   }
 
   clearPhoto() {
+    if (this.disabled) return
     this.value = null;
     this.$.photoCaptureImage.src = ''
     this.enableButtons(["#capture-button"])
