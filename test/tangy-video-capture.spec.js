@@ -390,4 +390,49 @@ suite('tangy-video-capture', () => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     assert.equal(cameraConstraints.length, 0, 'camera requests');
   });
+
+  test('in a submitted form Record is off, and pressing it keeps the video and starts nothing', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    const updates = collect(form, 'TANGY_MEDIA_UPDATE');
+    input.value = 'blob:saved-video';
+    input.disabled = true;
+    const record = input.shadowRoot.querySelector('#record');
+    assert.isTrue(record.hasAttribute('disabled'), 'Record looks usable');
+    record.click();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(recorderOptions.length, 0, 'recordings started');
+    assert.equal(input.value, 'blob:saved-video');
+    assert.equal(chunks.length + updates.length, 0, 'media events');
+  });
+
+  test('a submitted form that opens before the camera answers keeps Record off, also after Play', async () => {
+    let grant;
+    navigator.mediaDevices.getUserMedia = () => new Promise((resolve) => { grant = resolve; });
+    const form = fixture('VideoFixture');
+    form.newResponse();
+    form.querySelector('#item1').shadowRoot.querySelector('dom-if').render();
+    const input = form.querySelector('[name=video1]');
+    await waitFor(() => grant);
+    input.disabled = true;
+    grant(fakeCamera());
+    await waitFor(() => input.currentStream);
+    const record = input.shadowRoot.querySelector('#record');
+    assert.isTrue(record.hasAttribute('disabled'), 'after the camera answers');
+    input.shadowRoot.querySelector('#play').click();
+    assert.isTrue(record.hasAttribute('disabled'), 'after Play');
+  });
+
+  test('a question that is enabled again can record', async () => {
+    const { form, input } = await openVideo('VideoFixture');
+    const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+    input.disabled = true;
+    input.disabled = false;
+    const record = input.shadowRoot.querySelector('#record');
+    assert.isFalse(record.hasAttribute('disabled'));
+    record.click();
+    await waitFor(() => chunks.length >= 1);
+    record.click();
+    await waitFor(() => input.value);
+  });
 });

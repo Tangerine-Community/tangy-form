@@ -417,7 +417,7 @@ export class TangyVideoCapture extends TangyInputBase {
                 this.recording = false;
                 this.stopRecording();
                 this.enableButtons(["#play"]);
-            } else {
+            } else if (!this.disabled) {
                 this.startRecording();
             }
         });
@@ -512,10 +512,16 @@ export class TangyVideoCapture extends TangyInputBase {
         )
     }
 
+    /** Turns buttons on; Record stays off while the question is disabled, as in a submitted form. */
     enableButtons(ids) {
-        ids.forEach((id) =>
+        ids.filter((id) => id !== '#record' || !this.disabled).forEach((id) =>
             this.shadowRoot.querySelector(id).removeAttribute('disabled')
         )
+    }
+
+    onDisabledChange() {
+        if (this.disabled) this.disableButtons(["#record"])
+        else this.enableButtons(["#record"])
     }
 
     /** Releases the last recording this input made, so a new take does not hold the old one in memory. */
