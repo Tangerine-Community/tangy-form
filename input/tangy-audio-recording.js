@@ -830,6 +830,7 @@ export class TangyAudioRecording extends TangyInputBase {
     this.recordingTime = "00:00";
     this.durationSeconds = 0;
 
+    this.$.audioPlayback.pause();
     this.$.audioPlayback.removeAttribute("src");
     this.value = "";
 

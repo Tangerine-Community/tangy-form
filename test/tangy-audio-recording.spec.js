@@ -369,6 +369,40 @@ suite('tangy-audio-recording', () => {
     assert.equal(input.audioBlob.size, secondTotal);
   });
 
+  suite('Delete while the recording plays', () => {
+    const shown = (input, id) => input.shadowRoot.querySelector(`#${id}`).style.display !== 'none';
+    async function deleteWhilePlaying() {
+      const input = openForm('AudioFixture').querySelector('tangy-audio-recording');
+      await input.startRecording();
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      input.stopRecording();
+      await waitFor(() => input.value);
+      input.$.audioPlayback.muted = true;
+      input.shadowRoot.querySelector('#playRecording').click();
+      await waitFor(() => input.$.audioPlayback.currentTime > 0);
+      input.shadowRoot.querySelector('#deleteRecording').click();
+      return input;
+    }
+
+    test('Record stays when the deleted recording would have ended', async () => {
+      const input = await deleteWhilePlaying();
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      assert.isTrue(shown(input, 'startRecording'));
+      assert.isFalse(shown(input, 'playRecording'));
+    });
+
+    test('the next recording keeps its Stop button', async () => {
+      const input = await deleteWhilePlaying();
+      await input.startRecording();
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      assert.isTrue(shown(input, 'stopRecording'));
+      assert.isFalse(shown(input, 'playRecording'));
+      input.stopRecording();
+      await waitFor(() => input.value);
+      assert.isTrue(input.validate());
+    });
+  });
+
   test('Delete frees the recording, and the next one is kept', async () => {
     const form = openForm('AudioFixture');
     const input = form.querySelector('[name=audio1]');
