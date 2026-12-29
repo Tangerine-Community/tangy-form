@@ -260,6 +260,22 @@ suite('tangy-audio-recording', () => {
       assert.equal(input.shadowRoot.querySelector('#warn-text').textContent.trim(), '');
     });
 
+    test('Delete while the app still looks for the recording: it stays deleted when the app answers', async () => {
+      const { form, input, played } = restarted();
+      let answer;
+      form.addEventListener('TANGY_MEDIA_REQUEST', event => event.detail.provide(new Promise(resolve => { answer = resolve; })));
+      input.shadowRoot.querySelector('#playRecording').click();
+      await waitFor(() => answer);
+      input.shadowRoot.querySelector('#deleteRecording').click();
+      answer(new Blob(['recording'], { type: 'audio/webm' }));
+      await new Promise(resolve => setTimeout(resolve, 50));
+      assert.equal(input.value, '');
+      assert.deepEqual(played, []);
+      assert.isTrue(shown(input, 'startRecording'));
+      assert.isFalse(shown(input, 'playRecording'));
+      assert.equal(input.shadowRoot.querySelector('#warn-text').textContent.trim(), '');
+    });
+
     test('when the app has no file it says so, keeps the answer and does not block Next', async () => {
       const { input, dead } = restarted();
       input.shadowRoot.querySelector('#playRecording').click();
