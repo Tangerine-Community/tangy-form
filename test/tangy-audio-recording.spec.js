@@ -418,6 +418,78 @@ suite('tangy-audio-recording', () => {
     assert.isTrue(stream.getTracks().every((track) => track.readyState === 'ended'), 'microphone left on');
   });
 
+  suite('the recorder waits for the first sound of the microphone, so the saved length is right', () => {
+    const RealProcessor = window.MediaStreamTrackProcessor;
+    const realLimit = TangyAudioRecording.FIRST_SOUND_LIMIT_MS;
+    const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const shown = (input, id) => input.shadowRoot.querySelector('#' + id).style.display !== 'none';
+    const badge = () => document.querySelector('.tangy-recording-badge');
+    let sound;
+
+    setup(() => {
+      const arrives = new Promise((resolve) => { sound = resolve; });
+      window.MediaStreamTrackProcessor = class {
+        constructor() {
+          this.readable = { getReader: () => ({
+            read: async () => { await arrives; return { value: { close() {} }, done: false }; },
+            cancel: async () => {},
+          }) };
+        }
+      };
+    });
+
+    teardown(() => {
+      window.MediaStreamTrackProcessor = RealProcessor;
+      TangyAudioRecording.FIRST_SOUND_LIMIT_MS = realLimit;
+    });
+
+    test('nothing shows as recording until the sound arrives', async () => {
+      const input = openForm('AudioFixture').querySelector('[name=audio1]');
+      input.startRecording();
+      await pause(200);
+      assert.equal(recorderOptions.length, 0, 'recorders started');
+      assert.isFalse(shown(input, 'stopRecording'));
+      assert.isFalse(shown(input, 'recording-time'));
+      sound();
+      await waitFor(() => shown(input, 'stopRecording'));
+      assert.equal(input.mediaRecorder.state, 'recording');
+      assert.isTrue(shown(input, 'recording-time'));
+      input.stopRecording();
+    });
+
+    test('a background recording shows no indicator or badge until the sound arrives', async () => {
+      const input = openForm('BackgroundAudioFixture').querySelector('[name=bg1]');
+      await pause(200);
+      assert.equal(recorderOptions.length, 0, 'recorders started');
+      assert.isFalse(shown(input, 'background-indicator'));
+      assert.isNull(badge());
+      sound();
+      await waitFor(() => badge());
+      assert.isTrue(shown(input, 'background-indicator'));
+    });
+
+    test('closing the form during the wait records nothing and turns the microphone off', async () => {
+      const stream = fakeMicrophone();
+      navigator.mediaDevices.getUserMedia = async () => stream;
+      const form = openForm('AudioFixture');
+      form.querySelector('[name=audio1]').startRecording();
+      await pause(100);
+      form.remove();
+      sound();
+      await pause(200);
+      assert.equal(recorderOptions.length, 0, 'recorders started');
+      assert.isTrue(stream.getTracks().every((track) => track.readyState === 'ended'), 'microphone left on');
+    });
+
+    test('a microphone that sends nothing does not hold the recording back for longer than the limit', async () => {
+      TangyAudioRecording.FIRST_SOUND_LIMIT_MS = 100;
+      const input = openForm('AudioFixture').querySelector('[name=audio1]');
+      input.startRecording();
+      await waitFor(() => recorderOptions.length === 1);
+      input.stopRecording();
+    });
+  });
+
   suite('background', () => {
     test('a background recording with a shorter max length records at that tier', async () => {
       const form = openForm('Background30Fixture');
@@ -637,6 +709,16 @@ suite('tangy-audio-recording', () => {
       resumeLater(form, { recordingPart: 1, recordedSeconds: 10 }, true);
       await new Promise((resolve) => setTimeout(resolve, 400));
       assert.equal(recorderOptions.length, 0);
+    });
+
+    test('a section closed before its microphone opens still saves its recording in the form', async () => {
+      navigator.mediaDevices.getUserMedia = () => new Promise((resolve) => setTimeout(() => resolve(fakeMicrophone()), 150));
+      const form = openForm('BackgroundEverySectionFixture');
+      const chunks = collect(form, 'TANGY_MEDIA_CHUNK');
+      await waitFor(() => chunks.length >= 1);
+      openSection(form, 'item2');
+      await waitFor(() => chunks.some(chunk => chunk.detail.value.name === 'bg2'));
+      assert.strictEqual((savedInput(form, 1, 'bg2') || {}).recordingPart, 1);
     });
 
     test('one background input per section: each starts when its section opens and stops the one before', async () => {

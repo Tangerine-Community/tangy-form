@@ -434,6 +434,8 @@ export class TangyAudioRecording extends TangyInputBase {
     // Reserve the slot before the microphone prompt so a second connect joins instead of starting again.
     const session = { owner: this, chunks: [], index: 0, finished: false, cancelled: false };
     if (registry) {
+      // Read now: the section can close before the microphone opens.
+      session.itemId = this._itemId || (this.closest('tangy-form-item') || {}).id;
       Object.keys(registry).forEach(name => {
         if (name !== this.name && !registry[name].finished) this._stopSession(registry[name]);
       });
@@ -452,6 +454,7 @@ export class TangyAudioRecording extends TangyInputBase {
       session.owner._recordingFailed(t("Unable to access the microphone"));
       return;
     }
+    await this._firstSound(stream);
     if (session.cancelled) {
       stream.getTracks().forEach(track => track.stop());
       return;
@@ -472,7 +475,6 @@ export class TangyAudioRecording extends TangyInputBase {
     if (background) {
       session.part = (Number(this.recordingPart) || 0) + 1;
       this.recordingPart = session.part;
-      session.itemId = this._itemId || (this.closest('tangy-form-item') || {}).id;
       // An answer from the start: the response is saved complete before the last part stops, and
       // exports link a file only for an answered input. The finished part replaces it.
       if (!this.value) {
@@ -530,6 +532,27 @@ export class TangyAudioRecording extends TangyInputBase {
       this.audioMotion.volume = 0;
     }
     this._startClock(session);
+  }
+
+  /**
+   * Resolves when the microphone delivers its first sound, or after FIRST_SOUND_LIMIT_MS.
+   * A recorder started earlier writes a wrong length into the file on some phones.
+   * @param {MediaStream} stream the open microphone
+   */
+  async _firstSound(stream) {
+    const wait = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+    if (!window.MediaStreamTrackProcessor) return wait(50);
+    const track = stream.getAudioTracks()[0].clone();
+    const reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
+    const read = async () => {
+      for (let i = 0; i < 2; i++) {
+        const { value } = await reader.read();
+        if (value) value.close();
+      }
+    };
+    await Promise.race([read().catch(() => {}), wait(TangyAudioRecording.FIRST_SOUND_LIMIT_MS)]);
+    reader.cancel().catch(() => {});
+    track.stop();
   }
 
   stopRecording() {
@@ -816,6 +839,7 @@ export class TangyAudioRecording extends TangyInputBase {
 
 // Opus is sent in pieces every 5 s so a crash loses at most the last piece.
 TangyAudioRecording.TIMESLICE_MS = 5000;
+TangyAudioRecording.FIRST_SOUND_LIMIT_MS = 1000;
 
 window.customElements.define(TangyAudioRecording.is, TangyAudioRecording);
 document.addEventListener('TANGY_FORM_OPENED', (event) => TangyAudioRecording.startForForm(event.target), true);

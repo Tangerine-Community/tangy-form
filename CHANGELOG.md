@@ -6,6 +6,10 @@ Fix: `tangy-location`: a saved place that was removed from the location list, or
 
 Fix: `tangy-audio-recording`: Play works after Next and Back, and in a reopened form ([#3788](https://github.com/Tangerine-Community/Tangerine/issues/3788)). After an app restart the saved address no longer opens, so the input asks the app for the file with a bubbling `TANGY_MEDIA_REQUEST` event: `detail.value` is the input, and the app calls `detail.provide(blobOrPromise)` while handling the event. When no file comes back the input says "The recording cannot be played on this device.", keeps the answer and does not block Next. That message is a new text to translate.
 
+Fix: `tangy-audio-recording`: a recording no longer shows a length of many minutes on some phones. Recording starts, and shows as started, when the microphone delivers its first sound.
+
+Fix: `tangy-audio-recording[background]`: the recording is saved in the response also when its section closes before the microphone has opened.
+
 Fix: `tangy-form[fullscreen]`: when the browser leaves fullscreen by itself, for example with the Back key of a tablet, the form returns to its normal layout, so Next and Submit are no longer hidden behind the top bar ([#2824](https://github.com/Tangerine-Community/Tangerine/issues/2824)). `fullscreen-inline` forms are unchanged.
 
 Fix: `tangy-video-capture`: an empty recording is no longer accepted as an answer; the input asks to record again ([#3900](https://github.com/Tangerine-Community/Tangerine/issues/3900)).
