@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## Unreleased
+## v4.54.0
 
 Fix: `tangy-location`: a saved place that was removed from the location list, or moved, shows its saved name instead of an empty question. A removed top-level place no longer leaves the question on "loading".
 
