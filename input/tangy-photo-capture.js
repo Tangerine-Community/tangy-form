@@ -291,12 +291,23 @@ export class TangyPhotoCapture extends TangyInputBase {
   }
 
   onInvalidChange(value) {
-    this.shadowRoot.querySelector('#error-text').innerHTML = this.invalid
+    this.shadowRoot.querySelector('#error-text').innerHTML = this.invalid && !this._capturing
       ? `<iron-icon icon="error"></iron-icon> <div> ${ this.hasAttribute('error-text') ? this.getAttribute('error-text') : ''} </div>`
       : ''
   }
 
+  /** False, with a message, while a photo is still being taken and saved. */
+  _photoIsSaved() {
+    if (this._capturing) this._showCaptureError(t('Saving...'))
+    return !this._capturing
+  }
+
+  validate_back() {
+    return this._photoIsSaved()
+  }
+
   validate() {
+    if (!this._photoIsSaved()) return false
     if (this.hasAttribute('required') && !this.value) {
       this.invalid = true
       return false
@@ -358,8 +369,13 @@ export class TangyPhotoCapture extends TangyInputBase {
   async _grabPhoto() {
     if (this.imageCapture) {
       try {
-        const { imageWidth, imageHeight } = await this.imageCapture.getPhotoCapabilities()
-        return await this.imageCapture.takePhoto({ imageWidth: imageWidth.max, imageHeight: imageHeight.max })
+        let timer
+        const timeout = new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('The camera did not answer in time.')), this.photoTimeout || 10000)
+        })
+        const photo = this.imageCapture.getPhotoCapabilities().then(({ imageWidth, imageHeight }) =>
+          this.imageCapture.takePhoto({ imageWidth: imageWidth.max, imageHeight: imageHeight.max }))
+        return await Promise.race([photo, timeout]).finally(() => clearTimeout(timer))
       } catch (e) {
         console.warn('takePhoto failed, using a frame of the preview', e)
       }
@@ -379,8 +395,10 @@ export class TangyPhotoCapture extends TangyInputBase {
     if (this.disabled) return
     this.disableButtons(["#capture-button"])
     this._showCaptureError('')
+    this._capturing = true
     try {
       await this._capture()
+      this._showCaptureError('')
     } catch (e) {
       console.warn(e)
       // acceptPhoto sets value before it can fail; never keep a half-saved photo.
@@ -394,6 +412,8 @@ export class TangyPhotoCapture extends TangyInputBase {
       this.shadowRoot.querySelector('video').style.display = 'block'
       this._showCaptureError(t('Could not take the photo. Please try again.'))
     } finally {
+      this._capturing = false
+      this.invalid = false
       if (!this.value) this.enableButtons(["#capture-button"])
     }
   }

@@ -24,6 +24,7 @@ registerFixture('TangyPhotoCaptureFixture', `
 `);
 
 import '../input/tangy-photo-capture.js'
+import '../tangy-form-item.js'
       suite('tangy-photo-capture', () => {
     installFixtureTeardown();
 
@@ -278,5 +279,72 @@ suite('tangy-photo-capture when the camera cannot take a still photo', () => {
     element.disabled = false
     assert.isTrue(button(element, '#capture-button').hasAttribute('disabled'))
     assert.isFalse(button(element, '#clear-button').hasAttribute('disabled'))
+  })
+
+  // A photo takes seconds to save on a phone. A form left in that time must keep the photo.
+  const slowPhoto = async (element) => {
+    let finish
+    const saved = new Promise(r => finish = r)
+    element.imageCapture = {
+      getPhotoCapabilities: async () => ({ imageWidth: { max: 2000 }, imageHeight: { max: 1000 } }),
+      takePhoto: () => saved.then(stillPhoto)
+    }
+    return finish
+  }
+
+  for (const [name, leave, event] of [
+    ['Next', item => item.next(), 'ITEM_NEXT'],
+    ['Back', item => item.back(), 'ITEM_BACK'],
+    ['Submit', item => item.clickedComplete(), 'FORM_RESPONSE_COMPLETE']
+  ]) {
+    test(`${name} during the capture of an optional photo waits for the photo, then saves it`, async () => {
+      navigator.mediaDevices.getUserMedia = () => Promise.resolve(cameraStream())
+      const item = document.createElement('tangy-form-item')
+      item.id = 'item_photo'
+      item.store = { getState: () => ({ items: [], form: {} }), dispatch: () => {}, subscribe: () => () => {} }
+      item.innerHTML = '<template><tangy-photo-capture name="photo1" label="Photo"></tangy-photo-capture></template>'
+      document.body.appendChild(item)
+      try {
+        item.open = true
+        await until(() => item.querySelector('tangy-photo-capture'))
+        const element = item.querySelector('tangy-photo-capture')
+        await until(() => element.shadowRoot.querySelector('video').videoWidth > 0)
+        const finish = await slowPhoto(element)
+        let left = 0
+        item.addEventListener(event, () => left++)
+        const capture = element.capturePhoto()
+        leave(item)
+        assert.equal(left, 0, 'left the section without the photo')
+        assert.notEqual(errorShown(element), '', 'does not say why it waits')
+        finish()
+        await capture
+        assert.equal(errorShown(element), '')
+        assert.isFalse(element.invalid, 'still marked as wrong after saving')
+        leave(item)
+        assert.equal(left, 1)
+        assert.isOk(item.inputs.find(input => input.name === 'photo1').value)
+      } finally {
+        item.remove()
+      }
+    })
+  }
+
+  test('a capture that failed does not hold the form', async () => {
+    const element = await withCamera()
+    element.removeAttribute('required')
+    element.imageCapture = undefined
+    element.reducePhoto = async () => { throw new Error('reduce failed') }
+    await element.capturePhoto()
+    assert.isTrue(element.validate())
+    assert.isTrue(element.validate_back())
+  })
+
+  test('a camera that never delivers the still photo gives a frame of the preview', async () => {
+    const element = await withCamera()
+    element.photoTimeout = 100
+    await slowPhoto(element)
+    await Promise.race([element.capturePhoto(), new Promise(r => setTimeout(r, 4000))])
+    assert.isOk(element.value)
+    assert.isTrue(element.validate())
   })
 })

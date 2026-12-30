@@ -20,6 +20,8 @@ Fix: `tangy-video-capture`: Record is off in a submitted form and while the ques
 
 Fix: `tangy-photo-capture`: Capture and Clear are off in a submitted form and while the question is disabled. Before, a new photo could be taken over the saved one.
 
+Fix: `tangy-photo-capture`: Next, Back and Submit wait until the photo is saved, and the question shows "Saving...". Before, a form left in the seconds after Capture lost an optional photo without a warning. When the camera does not answer within 10 seconds, the photo is a frame of the preview.
+
 Feature: `tangy-video-capture[min-duration]` (seconds) refuses a shorter recording, as on `tangy-audio-recording`. A minimum above the max length counts as the max length. The recorded length is saved as `durationSeconds`. Migration: none needed; without the attribute any length with content is accepted.
 
 ## v4.53.0
