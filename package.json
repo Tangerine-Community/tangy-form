@@ -29,7 +29,7 @@
     "dr-niels-sortable-list": "git+https://github.com/DrNiels/sortable-list.git#master",
     "ethiopian-date": "0.0.6",
     "image-blob-reduce": "^4.1.0",
-    "lit": "^2.6.1",
+    "lit": "^3.3.3",
     "moment": "^2.29.4",
     "redux": "^4.2.0",
     "signature_pad": "^4.1.4",
